@@ -1,0 +1,254 @@
+name: Auto Update
+
+on:
+  schedule:
+    - cron: "19 7 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Grok Bot version to build (e.g. 0.24.0). Same as VERSION forces a rebuild."
+        required: false
+        default: ""
+        type: string
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - "packaging/**"
+      - "Makefile"
+      - ".github/workflows/auto-update.yml"
+      - "VERSION"
+      - "BUILD_ID"
+      - "LICENSE"
+      - "README.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: grokbot-linux-auto-update
+  cancel-in-progress: false
+
+jobs:
+  detect-version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.detect.outputs.version }}
+      build_id: ${{ steps.detect.outputs.build_id }}
+      deb_url: ${{ steps.detect.outputs.deb_url }}
+      is_new: ${{ steps.detect.outputs.is_new }}
+      rebuild: ${{ steps.detect.outputs.rebuild }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Detect latest Grok Bot version
+        id: detect
+        env:
+          INPUT_VERSION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${INPUT_VERSION:-}" ]]; then
+            bash scripts/detect-version.sh "${INPUT_VERSION}"
+          else
+            bash scripts/detect-version.sh
+          fi
+          echo "detect-version outputs: version=$(grep '^version=' "$GITHUB_OUTPUT" | cut -d= -f2) build_id=$(grep '^build_id=' "$GITHUB_OUTPUT" | cut -d= -f2) is_new=$(grep '^is_new=' "$GITHUB_OUTPUT" | cut -d= -f2) rebuild=$(grep '^rebuild=' "$GITHUB_OUTPUT" | cut -d= -f2)"
+
+  test:
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Syntax and feed parser tests
+        run: |
+          set -euo pipefail
+          bash tests/test-detect-version.sh
+          bash tests/test-update-manager.sh
+
+  build:
+    needs: detect-version
+    if: needs.detect-version.outputs.is_new == 'true' || needs.detect-version.outputs.rebuild == 'true' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends dpkg-dev xz-utils curl tar
+
+      - name: Build linux-x64 tarball
+        env:
+          VERSION: ${{ needs.detect-version.outputs.version }}
+          BUILD_ID: ${{ needs.detect-version.outputs.build_id }}
+          DEB_URL: ${{ needs.detect-version.outputs.deb_url }}
+        run: |
+          set -euo pipefail
+          echo "Building Grok Bot ${VERSION} (${BUILD_ID})"
+          echo "deb_url=${DEB_URL}"
+          bash scripts/port.sh "${VERSION}" "${BUILD_ID}" "${DEB_URL}"
+          ls -lh dist/
+
+      - name: Upload build artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: grokbot-linux-${{ needs.detect-version.outputs.version }}-x64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  rpm:
+    needs: [detect-version, build]
+    if: needs.detect-version.outputs.is_new == 'true' || needs.detect-version.outputs.rebuild == 'true' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container: fedora:44
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: grokbot-linux-${{ needs.detect-version.outputs.version }}-x64
+          path: dist
+
+      - name: Install rpm-build
+        run: |
+          set -euo pipefail
+          dnf install -y rpm-build desktop-file-utils tar gzip findutils coreutils systemd-rpm-macros
+
+      - name: Build Fedora RPM
+        env:
+          VERSION: ${{ needs.detect-version.outputs.version }}
+          BUILD_ID: ${{ needs.detect-version.outputs.build_id }}
+        run: |
+          set -euo pipefail
+          bash scripts/rpm.sh "${VERSION}" "${BUILD_ID}"
+          ls -lh dist/*.rpm
+
+      - name: Upload RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: grokbot-linux-${{ needs.detect-version.outputs.version }}-rpm
+          path: dist/*.rpm
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [detect-version, build, rpm]
+    if: (needs.detect-version.outputs.is_new == 'true' || needs.detect-version.outputs.rebuild == 'true') && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Download build artefacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Hash uploaded bytes
+        id: artifacts
+        env:
+          VER: ${{ needs.detect-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tarball="dist/Grok_Bot_${VER}_linux_x64.tar.gz"
+          rpm="$(ls dist/grokbot-linux-${VER}-*.rpm | head -n1)"
+          [[ -f "${tarball}" ]] || { echo "::error::expected tarball ${tarball} missing" >&2; exit 1; }
+          [[ -n "${rpm}" && -f "${rpm}" ]] || { echo "::error::expected RPM missing" >&2; exit 1; }
+          sum="$(sha256sum "${tarball}" | awk '{print $1}')"
+          rpm_sum="$(sha256sum "${rpm}" | awk '{print $1}')"
+          echo "tarball_sum=${sum}" >> "${GITHUB_OUTPUT}"
+          echo "rpm_sum=${rpm_sum}" >> "${GITHUB_OUTPUT}"
+          echo "sha256(${tarball}) = ${sum}"
+          echo "sha256(${rpm}) = ${rpm_sum}"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.detect-version.outputs.version }}
+          name: Grok Bot ${{ needs.detect-version.outputs.version }} (Linux port)
+          overwrite_files: true
+          body: |
+            Unofficial Grok Bot Linux port of Cursor's linux-x64 Grok Bot `${{ needs.detect-version.outputs.version }}`.
+            Not affiliated with Cursor or xAI. The app remains proprietary; this release redistributes the upstream `.deb` payload inside a Fedora RPM and a slimmed tarball.
+
+            Source `.deb` SHA: `${{ needs.detect-version.outputs.build_id }}`.
+            Tarball sha256: `${{ steps.artifacts.outputs.tarball_sum }}`.
+            RPM sha256: `${{ steps.artifacts.outputs.rpm_sum }}`.
+
+            **Fedora**
+
+            ```bash
+            sudo dnf install grokbot-linux-${{ needs.detect-version.outputs.version }}-*.x86_64.rpm
+            ```
+
+            Native checkout install:
+
+            ```bash
+            git clone https://github.com/${{ github.repository }}.git
+            cd grokbot-linux
+            make bootstrap-native
+            ```
+
+            **Tarball**
+
+            ```bash
+            tar -xzf Grok_Bot_${{ needs.detect-version.outputs.version }}_linux_x64.tar.gz
+            cd Grok_Bot_${{ needs.detect-version.outputs.version }}_linux_x64
+            ./grok-bot
+            ```
+
+            Computer view needs `--no-sandbox` because of an upstream webview shared-memory crash. The launcher already passes that flag.
+          files: |
+            dist/*.tar.gz
+            dist/*.rpm
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update VERSION and BUILD_ID
+        env:
+          DETECTED_VERSION: ${{ needs.detect-version.outputs.version }}
+          DETECTED_BUILD_ID: ${{ needs.detect-version.outputs.build_id }}
+          REBUILD: ${{ needs.detect-version.outputs.rebuild }}
+        run: |
+          set -euo pipefail
+          if [[ "${REBUILD}" == "true" ]]; then
+            echo "Rebuild of ${DETECTED_VERSION} — leaving VERSION and BUILD_ID unchanged"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          printf '%s\n' "${DETECTED_VERSION}" > VERSION
+          printf '%s\n' "${DETECTED_BUILD_ID}" > BUILD_ID
+          git add VERSION BUILD_ID
+          if git diff --cached --quiet; then
+            echo "Nothing to commit (VERSION and BUILD_ID already up to date)."
+            exit 0
+          fi
+          git commit -m "chore: bump VERSION to ${DETECTED_VERSION}"
+          git push origin "HEAD:${GITHUB_REF_NAME:-main}"

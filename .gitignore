@@ -1,0 +1,12 @@
+dist/
+*.deb
+*.tar.gz
+*.AppImage
+*.rpm
+workdirs/
+.work/
+.rpmbuild/
+__pycache__/
+*.pyc
+*.pyo
+
