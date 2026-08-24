@@ -2,7 +2,7 @@
 
 Unofficial Linux port of Cursor's Grok Bot desktop agent. This project is not affiliated with Cursor or xAI.
 
-This repository is **packaging and a launcher**, not the Grok Bot application. Grok Bot remains proprietary Cursor / xAI software. Builds download Cursor's unpublished linux-x64 `.deb` and wrap it as a Fedora RPM plus a slimmed tarball. GitHub Releases redistribute that payload.
+This repository is **packaging and a launcher**, not the Grok Bot application. Grok Bot remains proprietary Cursor / xAI software. Each user builds on their own machine: the scripts download Cursor's unpublished linux-x64 `.deb` and wrap it as a Fedora RPM plus a slimmed tarball. This repo does not host those binaries.
 
 The tarball keeps upstream Linux Electron and native modules. The launcher injects RAM flags and `--no-sandbox`. Computer view needs `--no-sandbox` because of an upstream `<webview>` shared-memory crash (`FATAL:platform_shared_memory_region_posix.cc`). The official `.deb` has the same bug on Ubuntu. `--no-sandbox` weakens Chromium process isolation; it is required for Computer view, not optional.
 
@@ -10,7 +10,7 @@ Agent desktop notifications use libnotify. The launcher keeps the UI renderer aw
 
 ## Install
 
-On Fedora, clone this repository and install the native RPM:
+On Fedora, clone this repository and build the native RPM on this computer:
 
 ```bash
 git clone https://github.com/androso/grokbot-linux.git
@@ -18,14 +18,14 @@ cd grokbot-linux
 make bootstrap-native
 ```
 
-`make bootstrap-native` installs build tools, builds the slimmed tarball, wraps it in an RPM, and runs `dnf install`. If the tools are already present, use `make install-native`. `dnf install` is a no-op when the same NEVRA is already installed; `make install` then uses `dnf reinstall` so a rebuilt payload actually lands.
+`make bootstrap-native` installs build tools, downloads Cursor's `.deb`, builds the slimmed tarball, wraps it in an RPM, and runs `dnf install`. If the tools are already present, use `make install-native`. `dnf install` is a no-op when the same NEVRA is already installed; `make install` then uses `dnf reinstall` so a rebuilt payload actually lands.
 
 That puts the app in `/usr/share/grok-bot`, wrappers on `PATH` (`grok-bot`, `sand`, `grokbot`), a desktop entry, the `sand://` handler, and `grokbot-update-manager`. Launch from the menu or `grok-bot`.
 
-Tarball-only (any distro):
+Tarball-only (any distro), after a local `make port`:
 
 ```bash
-tar -xzf Grok_Bot_*_linux_x64.tar.gz
+tar -xzf dist/Grok_Bot_*_linux_x64.tar.gz
 cd Grok_Bot_*_linux_x64
 ./grok-bot
 ```
@@ -58,7 +58,15 @@ systemctl --user daemon-reload
 
 ## Updates
 
-Native RPMs include `grokbot-update-manager` unless you build with `PACKAGE_WITH_UPDATER=0`. The user service checks Cursor feeds, rebuilds this RPM, and waits for the app to exit before `dnf install`. The previous cached RPM remains available for rollback.
+Native RPMs include `grokbot-update-manager` unless you build with `PACKAGE_WITH_UPDATER=0`. Enable the user service on this computer:
+
+```bash
+systemctl --user enable --now grokbot-update-manager.service
+systemctl --user status grokbot-update-manager.service
+journalctl --user -u grokbot-update-manager.service
+```
+
+That daemon checks Cursor feeds, rebuilds the RPM locally from the linux-x64 `.deb`, waits for the app to exit, then installs it. The previous cached RPM remains available for rollback. Polkit/pkexec prompts for the privileged install.
 
 ```bash
 grokbot-update-manager status
@@ -69,31 +77,24 @@ grokbot-update-manager install-ready
 grokbot-update-manager rollback
 ```
 
-```bash
-systemctl --user enable --now grokbot-update-manager.service
-systemctl --user status grokbot-update-manager.service
-journalctl --user -u grokbot-update-manager.service
-```
-
 From a trusted checkout:
 
 ```bash
 make update-native
 ```
 
-To build a manual-update package:
+To build a manual-update package (no local daemon):
 
 ```bash
 PACKAGE_WITH_UPDATER=0 make rpm
 make install
 ```
 
-Optional GitHub-release installs instead of a local rebuild:
+Optional `~/.config/grokbot-update-manager/config`:
 
 ```text
-# ~/.config/grokbot-update-manager/config
-source=github
-github_repo=androso/grokbot-linux
+poll_seconds=21600
+auto_install_on_app_exit=true
 ```
 
 ## How the RAM flags work
@@ -121,8 +122,6 @@ bash scripts/rpm.sh
 `scripts/port.sh` with no args calls `detect-version.sh` first and uses that `deb_url`. Output is `dist/Grok_Bot_<ver>_linux_x64.tar.gz`. `scripts/rpm.sh` wraps that tarball in a Fedora RPM (`packaging/grokbot-linux.spec`). `make bootstrap-native` runs the same path and then installs the newest RPM.
 
 Version discovery reads the darwin/win32 Cursor update API (the Linux feed is empty), takes the 40-hex `buildId` from the download URL, and HEADs the reconstructed linux-x64 `.deb`. If that HEAD is not 200, the build fails. This pass does not fuse a Windows `.exe` or a macOS `.dmg`.
-
-The first GitHub Release of a version that already matches `VERSION` is a `workflow_dispatch` with that version (rebuild). A same-version SHA change in `BUILD_ID` also counts as new. Releases attach the tarball and the Fedora RPM.
 
 ## License
 

@@ -28,6 +28,9 @@ check "updater notify uses desktop-entry hint" grep -q 'desktop-entry:grok-bot' 
 check "updater reinstalls same NEVRA" grep -q 'dnf reinstall' scripts/update-manager.sh
 check "makefile reinstalls same NEVRA" grep -q 'dnf reinstall' Makefile
 check "spec Release 2" grep -q '^Release:[[:space:]]*2' packaging/grokbot-linux.spec
+check "updater builds from Cursor feeds" grep -q 'scripts/port.sh' scripts/update-manager.sh
+check "updater has no GitHub RPM fetch" bash -c '! grep -q fetch_github_rpm scripts/update-manager.sh'
+check "repo has no GitHub auto-update workflow" test ! -f .github/workflows/auto-update.yml
 check "spec sets chrome-sandbox mode" grep -q 'chmod 4755 %{buildroot}%{_datadir}/grok-bot/chrome-sandbox' packaging/grokbot-linux.spec
 check "polkit argv1 install-rpm" grep -q 'install-rpm' packaging/org.grokbot.linux.update.policy
 TMP="$(mktemp -d)"

@@ -75,8 +75,6 @@ ensure_dirs() {
 }
 
 load_config() {
-  SOURCE="${GROKBOT_UPDATE_SOURCE:-feed}"
-  GITHUB_REPO="${GROKBOT_GITHUB_REPO:-}"
   POLL_SECONDS="${GROKBOT_POLL_SECONDS:-21600}"
   AUTO_INSTALL="${GROKBOT_AUTO_INSTALL_ON_APP_EXIT:-true}"
   if [[ -f "$CONFIG_FILE" ]]; then
@@ -89,8 +87,6 @@ load_config() {
       key="${line%%=*}"
       value="${line#*=}"
       case "$key" in
-        source) SOURCE="$value" ;;
-        github_repo) GITHUB_REPO="$value" ;;
         poll_seconds) POLL_SECONDS="$value" ;;
         auto_install_on_app_exit) AUTO_INSTALL="$value" ;;
       esac
@@ -317,7 +313,7 @@ print_diagnose() {
     running=true
   fi
   if [[ "$json" == "1" ]]; then
-    python3 - "$STATE_FILE" "$SELF" "${BUILDER_ROOT:-}" "$APP_BIN" "$running" "$SOURCE" "${GITHUB_REPO:-}" "$POLL_SECONDS" "$STATE_DIR" "$CACHE_DIR" <<'PY'
+    python3 - "$STATE_FILE" "$SELF" "${BUILDER_ROOT:-}" "$APP_BIN" "$running" "$POLL_SECONDS" "$STATE_DIR" "$CACHE_DIR" <<'PY'
 import json, sys
 from pathlib import Path
 state_path = Path(sys.argv[1])
@@ -327,11 +323,10 @@ data["diagnose"] = {
     "builder_root": sys.argv[3] or None,
     "app_bin": sys.argv[4],
     "app_running": sys.argv[5] == "true",
-    "source": sys.argv[6],
-    "github_repo": sys.argv[7] or None,
-    "poll_seconds": int(sys.argv[8]),
-    "state_dir": sys.argv[9],
-    "cache_dir": sys.argv[10],
+    "source": "feed",
+    "poll_seconds": int(sys.argv[6]),
+    "state_dir": sys.argv[7],
+    "cache_dir": sys.argv[8],
 }
 json.dump(data, sys.stdout, indent=2, sort_keys=True)
 sys.stdout.write("\n")
@@ -343,39 +338,10 @@ PY
   printf 'builder: %s\n' "${BUILDER_ROOT:-missing}"
   printf 'app bin: %s\n' "$APP_BIN"
   printf 'app running: %s\n' "$running"
-  printf 'source: %s\n' "$SOURCE"
-  printf 'github repo: %s\n' "${GITHUB_REPO:-}"
+  printf 'source: feed\n'
   printf 'poll seconds: %s\n' "$POLL_SECONDS"
   printf 'state dir: %s\n' "$STATE_DIR"
   printf 'cache dir: %s\n' "$CACHE_DIR"
-}
-
-fetch_github_rpm() {
-  local repo="$1" dest="$2" api asset
-  [[ -n "$repo" ]] || {
-    echo "error: github_repo is empty" >&2
-    return 1
-  }
-  api="$(mktemp)"
-  curl --fail --silent --show-error --location --max-time 30 \
-    -o "$api" "https://api.github.com/repos/${repo}/releases/latest"
-  asset="$(python3 - "$api" <<'PY'
-import json, sys
-data = json.load(open(sys.argv[1], encoding="utf-8"))
-for asset in data.get("assets") or []:
-    name = str(asset.get("name") or "")
-    if name.startswith("grokbot-linux-") and name.endswith(".rpm"):
-        print(asset.get("browser_download_url") or "")
-        break
-PY
-)"
-  rm -f "$api"
-  [[ -n "$asset" ]] || {
-    echo "error: no grokbot-linux RPM on the latest GitHub release" >&2
-    return 1
-  }
-  curl --fail --location --retry 3 --retry-all-errors --max-time 600 \
-    --output "$dest" "$asset"
 }
 
 prepare_candidate() {
@@ -391,26 +357,18 @@ prepare_candidate() {
   dest="${PACKAGES_DIR}/${rpm_name}"
   mkdir -p "$PACKAGES_DIR" "$BUILD_DIR"
 
-  case "$SOURCE" in
-    github)
-      printf '{"status":"downloading_package","error_message":null}\n' | state_merge >/dev/null
-      fetch_github_rpm "$GITHUB_REPO" "$dest"
-      ;;
-    feed | *)
-      [[ -n "$BUILDER_ROOT" ]] || {
-        echo "error: update builder is missing" >&2
-        return 1
-      }
-      printf '{"status":"building_package","error_message":null}\n' | state_merge >/dev/null
-      export GROKBOT_DIST_DIR="${BUILD_DIR}/dist"
-      export GROKBOT_RPMBUILD_DIR="${BUILD_DIR}/rpmbuild"
-      mkdir -p "$GROKBOT_DIST_DIR"
-      bash "${BUILDER_ROOT}/scripts/port.sh" "$version" "$build_id" "$deb_url"
-      bash "${BUILDER_ROOT}/scripts/rpm.sh" "$version" "$build_id"
-      built="$(bash "${BUILDER_ROOT}/scripts/select-latest-package.sh" "${GROKBOT_DIST_DIR}/grokbot-linux-*.rpm")"
-      cp -a "$built" "$dest"
-      ;;
-  esac
+  [[ -n "$BUILDER_ROOT" ]] || {
+    echo "error: update builder is missing" >&2
+    return 1
+  }
+  printf '{"status":"building_package","error_message":null}\n' | state_merge >/dev/null
+  export GROKBOT_DIST_DIR="${BUILD_DIR}/dist"
+  export GROKBOT_RPMBUILD_DIR="${BUILD_DIR}/rpmbuild"
+  mkdir -p "$GROKBOT_DIST_DIR"
+  bash "${BUILDER_ROOT}/scripts/port.sh" "$version" "$build_id" "$deb_url"
+  bash "${BUILDER_ROOT}/scripts/rpm.sh" "$version" "$build_id"
+  built="$(bash "${BUILDER_ROOT}/scripts/select-latest-package.sh" "${GROKBOT_DIST_DIR}/grokbot-linux-*.rpm")"
+  cp -a "$built" "$dest"
 
   validate_rpm_path "$dest"
   printf '{"status":"ready_to_install","candidate_version":%s,"candidate_build_id":%s,"candidate_deb_url":%s,"package_path":%s,"error_message":null}\n' \
