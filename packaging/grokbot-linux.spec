@@ -1,4 +1,4 @@
-# grokbot-linux.spec — Fedora package of the low-RAM linux-x64 Grok Bot tarball.
+# grokbot-linux.spec — Fedora/RHEL package of the low-RAM linux-x64 Grok Bot tarball.
 #
 # Payload is dist/Grok_Bot_<ver>_linux_x64.tar.gz from scripts/port.sh.
 # Build with scripts/rpm.sh so _topdir stays inside the repo.
@@ -98,7 +98,7 @@ Provides:       grokbot = %{version}-%{release}
 Conflicts:      grok-bot
 
 %description
-Unofficial Grok Bot Linux port. Fedora package of Cursor's unpublished
+Unofficial Grok Bot Linux port. Fedora/RHEL package of Cursor's unpublished
 linux-x64 Grok Bot. Not affiliated with Cursor or xAI. Grok Bot remains
 proprietary; this package only wraps the upstream .deb.
 
@@ -272,5 +272,5 @@ fi
 - dnf reinstall when NEVRA is unchanged so payload rebuilds actually install.
 
 * Mon Aug 24 2026 grokbot-linux <noreply@localhost> - 0.24.0-1
-- Initial Fedora package of the low-RAM linux-x64 Grok Bot tarball.
+- Initial Fedora/RHEL package of the low-RAM linux-x64 Grok Bot tarball.
 - Add native update manager, polkit helper, and user service.

@@ -1,0 +1,45 @@
+post_install() {
+  /bin/touch --no-create /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  gtk-update-icon-cache /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+  SERVICE_HELPER=/usr/share/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+  if [ -f "$SERVICE_HELPER" ]; then
+    # shellcheck disable=SC1090
+    . "$SERVICE_HELPER"
+    grokbot_ensure_user_service_running || true
+  fi
+}
+
+post_upgrade() {
+  /bin/touch --no-create /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  gtk-update-icon-cache /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+  SERVICE_HELPER=/usr/share/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+  if [ -f "$SERVICE_HELPER" ]; then
+    # shellcheck disable=SC1090
+    . "$SERVICE_HELPER"
+    grokbot_start_enabled_user_service || true
+  fi
+}
+
+pre_remove() {
+  SERVICE_HELPER=/usr/share/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+  if [ -f "$SERVICE_HELPER" ]; then
+    # shellcheck disable=SC1090
+    . "$SERVICE_HELPER"
+    grokbot_cleanup_user_service stop || true
+    grokbot_cleanup_user_service disable || true
+  fi
+}
+
+post_remove() {
+  /bin/touch --no-create /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  gtk-update-icon-cache /usr/share/icons/hicolor >/dev/null 2>&1 || true
+  update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+  SERVICE_HELPER=/usr/share/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+  if [ -f "$SERVICE_HELPER" ]; then
+    # shellcheck disable=SC1090
+    . "$SERVICE_HELPER"
+    grokbot_reload_user_managers || true
+  fi
+}

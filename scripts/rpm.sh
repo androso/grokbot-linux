@@ -15,6 +15,9 @@ need() {
 need rpmbuild
 need tar
 
+# shellcheck disable=SC1091
+source "${REPO_ROOT}/scripts/lib/native-package.sh"
+
 PACKAGE_WITH_UPDATER="${PACKAGE_WITH_UPDATER:-1}"
 DIST_DIR="${GROKBOT_DIST_DIR:-${REPO_ROOT}/dist}"
 
@@ -71,26 +74,7 @@ cp "${REPO_ROOT}/packaging/org.grokbot.linux.update.policy" "${TOPDIR}/SOURCES/"
 printf '%s\n' "$VER" >"${TOPDIR}/SOURCES/VERSION"
 printf '%s\n' "$BUILD_ID" >"${TOPDIR}/SOURCES/BUILD_ID"
 
-BUILDER_STAGING="${TOPDIR}/SOURCES/update-builder"
-mkdir -p "${BUILDER_STAGING}/scripts/lib" "${BUILDER_STAGING}/packaging"
-cp "${TOPDIR}/SOURCES/VERSION" "${TOPDIR}/SOURCES/BUILD_ID" "${BUILDER_STAGING}/"
-cp "${REPO_ROOT}/scripts/detect-version.sh" \
-  "${REPO_ROOT}/scripts/port.sh" \
-  "${REPO_ROOT}/scripts/rpm.sh" \
-  "${REPO_ROOT}/scripts/launcher.sh" \
-  "${REPO_ROOT}/scripts/update-manager.sh" \
-  "${REPO_ROOT}/scripts/install-deps.sh" \
-  "${REPO_ROOT}/scripts/select-latest-package.sh" \
-  "${REPO_ROOT}/scripts/sudo-with-alert.sh" \
-  "${BUILDER_STAGING}/scripts/"
-cp "${REPO_ROOT}/scripts/lib/"*.py "${REPO_ROOT}/scripts/lib/"*.sh "${BUILDER_STAGING}/scripts/lib/"
-cp "${REPO_ROOT}/packaging/grokbot-linux.spec" \
-  "${REPO_ROOT}/packaging/grokbot-update-manager.service" \
-  "${REPO_ROOT}/packaging/grokbot-update-manager-user-service.sh" \
-  "${REPO_ROOT}/packaging/org.grokbot.linux.update.policy" \
-  "${BUILDER_STAGING}/packaging/"
-tar -C "${TOPDIR}/SOURCES" -czf "${TOPDIR}/SOURCES/update-builder.tar.gz" update-builder
-rm -rf "$BUILDER_STAGING"
+grokbot_pack_update_builder "${TOPDIR}/SOURCES/update-builder.tar.gz" "$VER" "$BUILD_ID"
 
 cp "${REPO_ROOT}/packaging/grokbot-linux.spec" "${TOPDIR}/SPECS/grokbot-linux.spec"
 

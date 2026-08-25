@@ -30,4 +30,27 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/grokbot-update-manager</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">install-rollback-rpm</annotate>
   </action>
+  <action id="org.grokbot.linux.update.install-package">
+    <description>Install a Grok Bot update</description>
+    <message>Authentication is required to install the Grok Bot update.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/grokbot-update-manager</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install-package</annotate>
+  </action>
+
+  <action id="org.grokbot.linux.update.install-rollback-package">
+    <description>Roll back a Grok Bot update</description>
+    <message>Authentication is required to roll back the Grok Bot update.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/grokbot-update-manager</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install-rollback-package</annotate>
+  </action>
 </policyconfig>

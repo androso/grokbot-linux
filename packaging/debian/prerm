@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+SERVICE_HELPER=/usr/share/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+
+case "$1" in
+  remove)
+    if [ -f "$SERVICE_HELPER" ]; then
+      # shellcheck disable=SC1090
+      . "$SERVICE_HELPER"
+      grokbot_cleanup_user_service stop || true
+      grokbot_cleanup_user_service disable || true
+    fi
+    ;;
+esac
+
+exit 0

@@ -3,9 +3,13 @@ dist/
 *.tar.gz
 *.AppImage
 *.rpm
+*.pkg.tar.zst
+*.pkg.tar.xz
 workdirs/
 .work/
 .rpmbuild/
+.debbuild/
+.pkgbuild/
 __pycache__/
 *.pyc
 *.pyo

@@ -73,13 +73,13 @@ load_os_release() {
 
 detect_package_manager() {
   load_os_release
-  if os_release_matches debian ubuntu linuxmint pop elementary zorin && command -v apt-get >/dev/null 2>&1; then
+  if os_release_matches debian ubuntu linuxmint pop elementary zorin mx neon kali && command -v apt-get >/dev/null 2>&1; then
     echo "apt"
-  elif os_release_matches arch archlinux manjaro endeavouros artix && command -v pacman >/dev/null 2>&1; then
+  elif os_release_matches arch archlinux manjaro endeavouros artix cachyos && command -v pacman >/dev/null 2>&1; then
     echo "pacman"
   elif os_release_matches opensuse suse sles && command -v zypper >/dev/null 2>&1; then
     echo "zypper"
-  elif os_release_matches fedora rhel centos rocky almalinux ol; then
+  elif os_release_matches fedora rhel centos rocky almalinux ol nobara; then
     local major
     major="$(os_release_version_major 2>/dev/null || true)"
     if linux_target_is_atomic && command -v rpm-ostree >/dev/null 2>&1; then
@@ -110,11 +110,11 @@ detect_package_manager() {
 
 detect_package_format() {
   load_os_release
-  if os_release_matches arch archlinux manjaro endeavouros artix; then
+  if os_release_matches arch archlinux manjaro endeavouros artix cachyos; then
     echo "pacman"
-  elif os_release_matches fedora rhel centos rocky almalinux ol sles suse opensuse; then
+  elif os_release_matches fedora rhel centos rocky almalinux ol sles suse opensuse nobara; then
     echo "rpm"
-  elif os_release_matches debian ubuntu linuxmint pop elementary zorin; then
+  elif os_release_matches debian ubuntu linuxmint pop elementary zorin mx neon kali; then
     echo "deb"
   elif command -v dnf >/dev/null 2>&1 || command -v dnf5 >/dev/null 2>&1 || command -v zypper >/dev/null 2>&1; then
     # Fedora/RHEL hosts also install dpkg to unpack the upstream .deb.

@@ -43,8 +43,10 @@ else
 fi
 check "port desktop uses notifications" grep -q 'X-GNOME-UsesNotifications=true' scripts/port.sh
 check "rpm desktop uses notifications" grep -q 'X-GNOME-UsesNotifications=true' packaging/grokbot-linux.spec
+check "native desktop uses notifications" grep -q 'X-GNOME-UsesNotifications=true' scripts/lib/native-package.sh
 check "port ships sand.desktop alias" grep -q 'cat >sand.desktop' scripts/port.sh
 check "rpm ships sand.desktop alias" grep -q '%{_datadir}/applications/sand.desktop' packaging/grokbot-linux.spec
+check "native ships sand.desktop alias" grep -q 'sand.desktop' scripts/lib/native-package.sh
 check "launcher sets GIO_LAUNCHED_DESKTOP_FILE" grep -q 'GIO_LAUNCHED_DESKTOP_FILE' scripts/launcher.sh
 if grep -Eq '^rm -f chrome_crashpad_handler' scripts/port.sh; then
   echo "FAIL port.sh deletes chrome_crashpad_handler (Electron FATALs on spawn)" >&2
@@ -56,6 +58,13 @@ check "rpm spec ExclusiveArch x86_64" grep -q '^ExclusiveArch:[[:space:]]*x86_64
 check "rpm spec AutoReq no" grep -q '^AutoReq:[[:space:]]*no' packaging/grokbot-linux.spec
 check "rpm spec setuid chrome-sandbox" grep -q '%attr(4755,root,root) %{_datadir}/grok-bot/chrome-sandbox' packaging/grokbot-linux.spec
 check "rpm spec sand:// MimeType" grep -q 'x-scheme-handler/sand' packaging/grokbot-linux.spec
+check "deb builder amd64" grep -q 'Architecture: amd64' scripts/deb.sh
+check "deb builder package name" grep -q 'Package: grokbot-linux' scripts/deb.sh
+check "pkg builder x86_64" grep -q 'arch = x86_64' scripts/pkg.sh
+check "native stage setuid chrome-sandbox" grep -q 'chmod 4755' scripts/lib/native-package.sh
+check "bash -n debian postinst" bash -n packaging/debian/postinst
+check "bash -n debian prerm" bash -n packaging/debian/prerm
+check "bash -n debian postrm" bash -n packaging/debian/postrm
 
 FIXTURE_JSON='{"url":"https://downloads.cursor.com/grokbot/stable/302d75da596fc8d11ee0446a19b31c33c6676c2c/darwin/arm64/Cursor-darwin-arm64.zip","name":"0.24.0"}'
 FEED_OUT="$(printf '%s\n' "$FIXTURE_JSON" | python3 scripts/lib/feed.py)"

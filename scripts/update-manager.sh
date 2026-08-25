@@ -16,6 +16,18 @@ else
   BUILDER_ROOT=""
 fi
 
+if [[ -n "$BUILDER_ROOT" && -f "${BUILDER_ROOT}/scripts/lib/native-package.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${BUILDER_ROOT}/scripts/lib/linux-target-detect.sh"
+  # shellcheck disable=SC1091
+  source "${BUILDER_ROOT}/scripts/lib/native-package.sh"
+elif [[ -f "${HERE}/lib/native-package.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${HERE}/lib/linux-target-detect.sh"
+  # shellcheck disable=SC1091
+  source "${HERE}/lib/native-package.sh"
+fi
+
 APP_BIN="${GROKBOT_APP_BIN:-/usr/share/grok-bot/grok-bot.bin}"
 APP_BUILD_ID_FILE="${GROKBOT_APP_BUILD_ID_FILE:-/usr/share/grok-bot/BUILD_ID}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
@@ -50,6 +62,8 @@ commands:
   daemon              Poll, prepare, and install in the foreground
 
 privileged:
+  install-package PATH
+  install-rollback-package PATH
   install-rpm PATH
   install-rollback-rpm PATH
 EOF
@@ -133,7 +147,11 @@ PY
 }
 
 installed_version() {
-  if rpm -q grokbot-linux >/dev/null 2>&1; then
+  if command -v grokbot_installed_upstream_version >/dev/null 2>&1; then
+    grokbot_installed_upstream_version
+    return
+  fi
+  if command -v rpm >/dev/null 2>&1 && rpm -q grokbot-linux >/dev/null 2>&1; then
     rpm -q --qf '%{VERSION}\n' grokbot-linux
     return
   fi
@@ -210,75 +228,38 @@ acquire_lock() {
   LOCK_HELD=1
 }
 
+validate_package_path() {
+  grokbot_validate_native_package "$1"
+}
+
 validate_rpm_path() {
-  local rpm_path="$1"
-  local base name arch real home_dir allowed
-  [[ "$rpm_path" == /* ]] || {
-    echo "error: rpm path must be absolute" >&2
-    exit 1
-  }
-  [[ -f "$rpm_path" ]] || {
-    echo "error: rpm is missing: ${rpm_path}" >&2
-    exit 1
-  }
-  base="$(basename "$rpm_path")"
-  [[ "$base" =~ ^grokbot-linux-[0-9][0-9A-Za-z._+-]*\.rpm$ ]] || {
-    echo "error: refusing rpm name ${base}" >&2
-    exit 1
-  }
-  name="$(rpm -qp --qf '%{NAME}' "$rpm_path")"
-  arch="$(rpm -qp --qf '%{ARCH}' "$rpm_path")"
-  [[ "$name" == "grokbot-linux" ]] || {
-    echo "error: package name is ${name}, not grokbot-linux" >&2
-    exit 1
-  }
-  [[ "$arch" == "x86_64" ]] || {
-    echo "error: package arch is ${arch}, not x86_64" >&2
-    exit 1
-  }
-  real="$(readlink -f "$rpm_path")"
-  if [[ -n "${PKEXEC_UID:-}" ]]; then
-    home_dir="$(getent passwd "$PKEXEC_UID" | cut -d: -f6 || true)"
-    allowed="${home_dir}/.cache/grokbot-update-manager/"
-    [[ -n "$home_dir" && "$real" == "$allowed"* ]] || {
-      echo "error: rpm must live under ${allowed}" >&2
-      exit 1
-    }
-  fi
+  validate_package_path "$1"
+}
+
+install_package_privileged() {
+  grokbot_install_native_package "$1"
 }
 
 install_rpm_privileged() {
-  local rpm_path="$1" nevra
-  validate_rpm_path "$rpm_path"
-  if command -v dnf >/dev/null 2>&1; then
-    nevra="$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$rpm_path")"
-    # dnf install is a no-op when NEVRA is already installed, even if the
-    # payload changed (same version/release rebuild).
-    if rpm -q "$nevra" >/dev/null 2>&1; then
-      dnf reinstall -y "$rpm_path"
-    else
-      dnf install -y "$rpm_path"
-    fi
-  else
-    rpm -Uvh --force "$rpm_path"
-  fi
+  install_package_privileged "$1"
 }
 
 run_privileged_install() {
-  local subcommand="$1" rpm_path="$2"
+  local subcommand="$1" package_path="$2"
   if [[ "$(id -u)" -eq 0 ]]; then
-    install_rpm_privileged "$rpm_path"
+    install_package_privileged "$package_path"
     return
   fi
   if command -v pkexec >/dev/null 2>&1 && [[ -x /usr/bin/grokbot-update-manager ]]; then
-    pkexec /usr/bin/grokbot-update-manager "$subcommand" "$rpm_path"
+    pkexec /usr/bin/grokbot-update-manager "$subcommand" "$package_path"
     return
   fi
   if [[ -x "${BUILDER_ROOT:-/}/scripts/sudo-with-alert.sh" ]]; then
-    "${BUILDER_ROOT}/scripts/sudo-with-alert.sh" dnf install -y "$rpm_path"
+    "${BUILDER_ROOT}/scripts/sudo-with-alert.sh" \
+      "${BUILDER_ROOT}/scripts/install-built-package.sh" "$package_path"
     return
   fi
-  echo "error: need pkexec or sudo to install ${rpm_path}" >&2
+  echo "error: need pkexec or sudo to install ${package_path}" >&2
   exit 1
 }
 
@@ -346,15 +327,13 @@ PY
 
 prepare_candidate() {
   local version="$1" build_id="$2" deb_url="$3"
-  local rpm_name dest blocked_ver blocked_sha built
+  local dest blocked_ver blocked_sha built ext format
   blocked_ver="$(state_get rollback_blocked_version || true)"
   blocked_sha="$(state_get rollback_blocked_build_id || true)"
   if [[ -n "$blocked_ver" && "$version" == "$blocked_ver" && "$build_id" == "$blocked_sha" ]]; then
     echo "error: candidate ${version} ${build_id} is blocked after rollback" >&2
     return 1
   fi
-  rpm_name="grokbot-linux-${version}-${build_id:0:12}.rpm"
-  dest="${PACKAGES_DIR}/${rpm_name}"
   mkdir -p "$PACKAGES_DIR" "$BUILD_DIR"
 
   [[ -n "$BUILDER_ROOT" ]] || {
@@ -364,20 +343,118 @@ prepare_candidate() {
   printf '{"status":"building_package","error_message":null}\n' | state_merge >/dev/null
   export GROKBOT_DIST_DIR="${BUILD_DIR}/dist"
   export GROKBOT_RPMBUILD_DIR="${BUILD_DIR}/rpmbuild"
+  export GROKBOT_DEBBUILD_DIR="${BUILD_DIR}/debbuild"
+  export GROKBOT_PKGBUILD_DIR="${BUILD_DIR}/pkgbuild"
   mkdir -p "$GROKBOT_DIST_DIR"
   bash "${BUILDER_ROOT}/scripts/port.sh" "$version" "$build_id" "$deb_url"
-  bash "${BUILDER_ROOT}/scripts/rpm.sh" "$version" "$build_id"
-  built="$(bash "${BUILDER_ROOT}/scripts/select-latest-package.sh" "${GROKBOT_DIST_DIR}/grokbot-linux-*.rpm")"
+  format="$(detect_package_format)"
+  grokbot_native_build "$format" "$version" "$build_id"
+  built="$(bash "${BUILDER_ROOT}/scripts/select-latest-package.sh" "$(grokbot_artifact_glob "$format")")"
+  case "$built" in
+    *.rpm) ext=rpm ;;
+    *.deb) ext=deb ;;
+    *.pkg.tar.zst) ext=pkg.tar.zst ;;
+    *.pkg.tar.xz) ext=pkg.tar.xz ;;
+    *)
+      echo "error: unknown native package: ${built}" >&2
+      return 1
+      ;;
+  esac
+  dest="${PACKAGES_DIR}/grokbot-linux-${version}-${build_id:0:12}.${ext}"
   cp -a "$built" "$dest"
 
-  validate_rpm_path "$dest"
+  validate_package_path "$dest"
   printf '{"status":"ready_to_install","candidate_version":%s,"candidate_build_id":%s,"candidate_deb_url":%s,"package_path":%s,"error_message":null}\n' \
     "$(json_str "$version")" "$(json_str "$build_id")" "$(json_str "$deb_url")" "$(json_str "$dest")" \
     | state_merge >/dev/null
 }
 
+retained_installed_package() {
+  local candidate
+  for candidate in \
+    "${PACKAGES_DIR}/installed.rpm" \
+    "${PACKAGES_DIR}/installed.deb" \
+    "${PACKAGES_DIR}/installed.pkg.tar.zst" \
+    "${PACKAGES_DIR}/installed.pkg.tar.xz" \
+    "${PACKAGES_DIR}/installed.package"; do
+    if [[ -f "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+}
+
+retain_installed_copy() {
+  local src="$1" dest kind
+  kind="$(grokbot_package_kind "$src")"
+  case "$kind" in
+    rpm) dest="${PACKAGES_DIR}/installed.rpm" ;;
+    deb) dest="${PACKAGES_DIR}/installed.deb" ;;
+    pkg)
+      case "$src" in
+        *.pkg.tar.xz) dest="${PACKAGES_DIR}/installed.pkg.tar.xz" ;;
+        *) dest="${PACKAGES_DIR}/installed.pkg.tar.zst" ;;
+      esac
+      ;;
+    *)
+      echo "error: cannot retain ${src}" >&2
+      return 1
+      ;;
+  esac
+  rm -f "${PACKAGES_DIR}/installed.rpm" \
+    "${PACKAGES_DIR}/installed.deb" \
+    "${PACKAGES_DIR}/installed.pkg.tar.zst" \
+    "${PACKAGES_DIR}/installed.pkg.tar.xz" \
+    "${PACKAGES_DIR}/installed.package"
+  cp -a "$src" "$dest"
+}
+
+rollback_filename_for() {
+  local src="$1" kind name version arch
+  kind="$(grokbot_package_kind "$src")"
+  case "$kind" in
+    rpm)
+      name="$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm' "$src" 2>/dev/null || true)"
+      [[ "$name" =~ ^grokbot-linux-[0-9].*\.rpm$ ]] || name="grokbot-linux-0.0.0-0.x86_64.rpm"
+      printf '%s\n' "$name"
+      ;;
+    deb)
+      name="$(dpkg-deb -f "$src" Package)"
+      version="$(dpkg-deb -f "$src" Version)"
+      arch="$(dpkg-deb -f "$src" Architecture)"
+      printf '%s_%s_%s.deb\n' "$name" "$version" "$arch"
+      ;;
+    pkg)
+      name="$(grokbot_pkginfo_field "$src" pkgname)"
+      version="$(grokbot_pkginfo_field "$src" pkgver)"
+      arch="$(grokbot_pkginfo_field "$src" arch)"
+      printf '%s-%s-%s.pkg.tar.zst\n' "$name" "$version" "$arch"
+      ;;
+  esac
+}
+
+privileged_subcommand_for() {
+  local path="$1" op="${2:-install}"
+  case "$path" in
+    *.rpm)
+      if [[ "$op" == "rollback" ]]; then
+        printf 'install-rollback-rpm\n'
+      else
+        printf 'install-rpm\n'
+      fi
+      ;;
+    *)
+      if [[ "$op" == "rollback" ]]; then
+        printf 'install-rollback-package\n'
+      else
+        printf 'install-package\n'
+      fi
+      ;;
+  esac
+}
+
 cmd_install_ready_locked() {
-  local package_path rollback_dir
+  local package_path rollback_dir previous rollback_name
   package_path="$(state_get package_path || true)"
   [[ -n "$package_path" && -f "$package_path" ]] || {
     echo "error: no candidate package is ready" >&2
@@ -392,20 +469,19 @@ cmd_install_ready_locked() {
   fi
   rollback_dir="${PACKAGES_DIR}/rollback"
   mkdir -p "$rollback_dir"
-  if [[ -f "${PACKAGES_DIR}/installed.rpm" ]]; then
-    local rollback_name
-    rollback_name="$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm' "${PACKAGES_DIR}/installed.rpm" 2>/dev/null || true)"
-    [[ "$rollback_name" =~ ^grokbot-linux-[0-9].*\.rpm$ ]] || rollback_name="grokbot-linux-0.0.0-0.x86_64.rpm"
-    cp -a "${PACKAGES_DIR}/installed.rpm" "${rollback_dir}/${rollback_name}"
+  previous="$(retained_installed_package || true)"
+  if [[ -n "$previous" && -f "$previous" ]]; then
+    rollback_name="$(rollback_filename_for "$previous")"
+    cp -a "$previous" "${rollback_dir}/${rollback_name}"
     printf '{"rollback_package_path":%s}\n' "$(json_str "${rollback_dir}/${rollback_name}")" | state_merge >/dev/null
   fi
   printf '{"status":"installing","waiting_for_app_exit_auto_install":false,"error_message":null}\n' | state_merge >/dev/null
-  if ! run_privileged_install install-rpm "$package_path"; then
+  if ! run_privileged_install "$(privileged_subcommand_for "$package_path")" "$package_path"; then
     printf '{"status":"failed","error_message":"package install failed"}\n' | state_merge >/dev/null
     notify "Grok Bot update failed" "The package manager could not install the update."
     return 1
   fi
-  cp -a "$package_path" "${PACKAGES_DIR}/installed.rpm"
+  retain_installed_copy "$package_path"
   refresh_installed_facts
   printf '{"status":"installed","waiting_for_app_exit_auto_install":false,"error_message":null,"candidate_version":null,"candidate_build_id":null}\n' | state_merge >/dev/null
   notify "Grok Bot updated" "The new package is installed."
@@ -480,7 +556,7 @@ cmd_rollback() {
   blocked_ver="$(state_get candidate_version || true)"
   blocked_sha="$(state_get candidate_build_id || true)"
   printf '{"status":"installing"}\n' | state_merge >/dev/null
-  run_privileged_install install-rollback-rpm "$rollback"
+  run_privileged_install "$(privileged_subcommand_for "$rollback" rollback)" "$rollback"
   printf '{"status":"idle","error_message":null,"candidate_version":null,"candidate_build_id":null,"package_path":null,"waiting_for_app_exit_auto_install":false,"rollback_blocked_version":%s,"rollback_blocked_build_id":%s}\n' \
     "$(json_str "$blocked_ver")" "$(json_str "$blocked_sha")" | state_merge >/dev/null
   refresh_installed_facts
@@ -492,7 +568,7 @@ cmd_daemon() {
   ensure_dirs
   load_config
   trap 'exit 0' TERM INT
-  log "daemon start (poll ${POLL_SECONDS}s, source ${SOURCE})"
+  log "daemon start (poll ${POLL_SECONDS}s, source feed)"
   while true; do
     cmd_check_now || log "check failed; will retry"
     while [[ "$(state_get status || true)" == "waiting_for_app_exit" ]]; do
@@ -539,19 +615,19 @@ main() {
     install-ready) cmd_install_ready ;;
     rollback) cmd_rollback ;;
     daemon) cmd_daemon ;;
-    install-rpm)
+    install-rpm | install-package)
       [[ "$(id -u)" -eq 0 ]] || {
-        echo "error: install-rpm must run as root" >&2
+        echo "error: ${cmd} must run as root" >&2
         exit 1
       }
-      install_rpm_privileged "${1:?usage: install-rpm PATH}"
+      install_package_privileged "${1:?usage: ${cmd} PATH}"
       ;;
-    install-rollback-rpm)
+    install-rollback-rpm | install-rollback-package)
       [[ "$(id -u)" -eq 0 ]] || {
-        echo "error: install-rollback-rpm must run as root" >&2
+        echo "error: ${cmd} must run as root" >&2
         exit 1
       }
-      install_rpm_privileged "${1:?usage: install-rollback-rpm PATH}"
+      install_package_privileged "${1:?usage: ${cmd} PATH}"
       ;;
     *)
       echo "error: unknown command ${cmd}" >&2

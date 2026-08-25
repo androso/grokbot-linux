@@ -21,8 +21,8 @@ fail() { printf '[deps][ERROR] %s\n' "$*" >&2; exit 1; }
 install_apt() {
   run_privileged apt-get update -qq
   run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    bash ca-certificates curl dpkg-dev findutils make python3 tar unzip \
-    util-linux xz-utils desktop-file-utils binutils
+    bash ca-certificates curl dpkg dpkg-dev fakeroot findutils make python3 tar unzip \
+    util-linux xz-utils desktop-file-utils binutils pkexec libnotify-bin
 }
 
 install_dnf() {
@@ -40,7 +40,7 @@ install_zypper() {
 install_pacman() {
   run_privileged pacman -Syu --noconfirm --needed base-devel ca-certificates \
     curl dpkg findutils python tar unzip util-linux xz desktop-file-utils \
-    polkit libnotify
+    polkit libnotify zstd
 }
 
 manager="$(detect_package_manager)"
@@ -63,4 +63,20 @@ if ! command -v dpkg-deb >/dev/null 2>&1 && ! command -v ar >/dev/null 2>&1; the
   fail "need dpkg-deb or ar to extract the upstream .deb"
 fi
 
-info "ready: architecture $(uname -m), package manager ${manager}"
+format="$(detect_package_format)"
+case "$format" in
+  rpm)
+    command -v rpmbuild >/dev/null 2>&1 || fail "need rpmbuild to build the Fedora/RHEL package"
+    ;;
+  deb)
+    command -v dpkg-deb >/dev/null 2>&1 || fail "need dpkg-deb to build the Debian/Ubuntu package"
+    ;;
+  pacman)
+    command -v tar >/dev/null 2>&1 || fail "need tar to build the Arch package"
+    if ! tar --help 2>/dev/null | grep -q -- '--zstd' && ! command -v zstd >/dev/null 2>&1 && ! command -v xz >/dev/null 2>&1; then
+      fail "need zstd or xz to build the Arch package"
+    fi
+    ;;
+esac
+
+info "ready: architecture $(uname -m), package manager ${manager}, format ${format}"

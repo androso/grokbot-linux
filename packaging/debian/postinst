@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+
+SERVICE_HELPER=/usr/share/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+
+/bin/touch --no-create /usr/share/icons/hicolor >/dev/null 2>&1 || :
+gtk-update-icon-cache /usr/share/icons/hicolor >/dev/null 2>&1 || :
+update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || :
+
+case "$1" in
+  configure)
+    if [ -f "$SERVICE_HELPER" ]; then
+      # shellcheck disable=SC1090
+      . "$SERVICE_HELPER"
+      if [ -z "${2:-}" ]; then
+        grokbot_ensure_user_service_running || true
+      else
+        grokbot_start_enabled_user_service || true
+      fi
+    fi
+    ;;
+esac
+
+exit 0
