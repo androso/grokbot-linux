@@ -24,7 +24,7 @@ check "makefile has update-native" grep -q '^update-native:' Makefile
 check "spec ships update-manager" grep -q 'grokbot-update-manager' packaging/grokbot-linux.spec
 check "spec ships polkit policy" grep -q 'org.grokbot.linux.update.policy' packaging/grokbot-linux.spec
 check "spec ships user unit" grep -q 'grokbot-update-manager.service' packaging/grokbot-linux.spec
-check "updater notify uses desktop-entry hint" grep -q 'desktop-entry:grok-bot' scripts/update-manager.sh
+check "updater notify uses desktop-entry hint" grep -q 'desktop-entry:grok-bot-linux' scripts/update-manager.sh
 check "native installer reinstalls same NEVRA" grep -q 'dnf reinstall' scripts/lib/native-package.sh
 check "native installer reinstalls same deb" grep -q -- '--reinstall' scripts/lib/native-package.sh
 check "native installer uses pacman -U" grep -q 'pacman -U' scripts/lib/native-package.sh
@@ -32,14 +32,14 @@ check "makefile builds deb" grep -q 'bash scripts/deb.sh' Makefile
 check "makefile builds pkg" grep -q 'bash scripts/pkg.sh' Makefile
 check "makefile dispatches deb" grep -q 'deb) $(MAKE) deb' Makefile
 check "makefile dispatches pacman" grep -q 'pacman) $(MAKE) pkg' Makefile
-check "spec Release 2" grep -q '^Release:[[:space:]]*2' packaging/grokbot-linux.spec
+check "spec Release 3" grep -q '^Release:[[:space:]]*3' packaging/grokbot-linux.spec
 check "updater builds from Cursor feeds" grep -q 'scripts/port.sh' scripts/update-manager.sh
 check "updater builds native format" grep -q 'grokbot_native_build' scripts/update-manager.sh
 check "updater retains package extension" grep -q 'installed.deb' scripts/update-manager.sh
 check "deb depends on libxss1" grep -q 'libxss1' scripts/deb.sh
 check "updater has no GitHub RPM fetch" bash -c '! grep -q fetch_github_rpm scripts/update-manager.sh'
 check "repo has no GitHub auto-update workflow" test ! -f .github/workflows/auto-update.yml
-check "spec sets chrome-sandbox mode" grep -q 'chmod 4755 %{buildroot}%{_datadir}/grok-bot/chrome-sandbox' packaging/grokbot-linux.spec
+check "spec sets chrome-sandbox mode" grep -q 'chmod 4755 %{buildroot}%{_datadir}/grok-bot-linux/chrome-sandbox' packaging/grokbot-linux.spec
 check "polkit argv1 install-rpm" grep -q 'install-rpm' packaging/org.grokbot.linux.update.policy
 check "polkit argv1 install-package" grep -q 'install-package' packaging/org.grokbot.linux.update.policy
 TMP="$(mktemp -d)"

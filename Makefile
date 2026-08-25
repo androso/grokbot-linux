@@ -67,9 +67,9 @@ install:
 	esac; \
 	artifact="$${PACKAGE:-$${RPM:-$$(latest "$$glob")}}"; \
 	[ -n "$$artifact" ]; \
-	if [ -x /usr/share/grok-bot/grok-bot.bin ]; then \
-	  if bash -c 'for p in /proc/[0-9]*; do e=$$(readlink "$$p/exe" 2>/dev/null || true); [ "$$e" = /usr/share/grok-bot/grok-bot.bin ] && exit 0; done; exit 1'; then \
-	    echo 'error: close Grok Bot before installing the package' >&2; \
+	if [ -x /usr/share/grok-bot-linux/grok-bot.bin ] || [ -x /usr/share/grok-bot/grok-bot.bin ]; then \
+	  if bash -c 'for p in /proc/[0-9]*; do e=$$(readlink "$$p/exe" 2>/dev/null || true); [ "$$e" = /usr/share/grok-bot-linux/grok-bot.bin ] || [ "$$e" = /usr/share/grok-bot/grok-bot.bin ] && exit 0; done; exit 1'; then \
+	    echo 'error: close Grok Bot Linux before installing the package' >&2; \
 	    exit 1; \
 	  fi; \
 	fi; \

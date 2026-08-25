@@ -6,8 +6,8 @@ unset CDPATH
 SELF="$(readlink -f "$0")"
 HERE="$(cd "$(dirname "$SELF")" && pwd)"
 
-if [[ -d /usr/share/grok-bot/update-builder/scripts ]]; then
-  BUILDER_ROOT="/usr/share/grok-bot/update-builder"
+if [[ -d /usr/share/grok-bot-linux/update-builder/scripts ]]; then
+  BUILDER_ROOT="/usr/share/grok-bot-linux/update-builder"
 elif [[ -f "${HERE}/detect-version.sh" ]]; then
   BUILDER_ROOT="$(cd "${HERE}/.." && pwd)"
 elif [[ -f "${HERE}/scripts/detect-version.sh" ]]; then
@@ -28,8 +28,8 @@ elif [[ -f "${HERE}/lib/native-package.sh" ]]; then
   source "${HERE}/lib/native-package.sh"
 fi
 
-APP_BIN="${GROKBOT_APP_BIN:-/usr/share/grok-bot/grok-bot.bin}"
-APP_BUILD_ID_FILE="${GROKBOT_APP_BUILD_ID_FILE:-/usr/share/grok-bot/BUILD_ID}"
+APP_BIN="${GROKBOT_APP_BIN:-/usr/share/grok-bot-linux/grok-bot.bin}"
+APP_BUILD_ID_FILE="${GROKBOT_APP_BUILD_ID_FILE:-/usr/share/grok-bot-linux/BUILD_ID}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -190,8 +190,8 @@ notify() {
     log "notify-send missing; skip: ${summary}"
     return 0
   fi
-  notify-send -a "Grok Bot" -i grok-bot \
-    --hint=STRING:desktop-entry:grok-bot \
+  notify-send -a "Grok Bot Linux" -i grok-bot-linux \
+    --hint=STRING:desktop-entry:grok-bot-linux \
     -- "$summary" "$body" || log "notify-send failed: ${summary}"
 }
 

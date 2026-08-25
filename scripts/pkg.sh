@@ -99,8 +99,7 @@ size = ${SIZE}
 arch = x86_64
 license = custom:proprietary
 conflict = grok-bot
-provides = grok-bot
-provides = grokbot
+provides = grok-bot-linux
 EOF
   for dep in "${RUNTIME_DEPENDS[@]}"; do
     printf 'depend = %s\n' "$dep"

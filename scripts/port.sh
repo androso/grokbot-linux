@@ -159,9 +159,9 @@ if [[ "$(head -c 4 grok-bot.bin)" != $'\x7fELF' ]]; then
   echo "error: grok-bot.bin is not ELF (refusing to pack a non-Linux binary)" >&2
   exit 1
 fi
-cp "${REPO_ROOT}/scripts/launcher.sh" grok-bot
-chmod 755 grok-bot grok-bot.bin
-ln -sf grok-bot sand
+cp "${REPO_ROOT}/scripts/launcher.sh" grok-bot-linux
+chmod 755 grok-bot-linux grok-bot.bin
+ln -sf grok-bot-linux sand
 
 if [[ -d locales ]]; then
   if [[ -f locales/en-US.pak ]]; then
@@ -190,7 +190,7 @@ find . -type f -exec chmod 644 {} +
 for path in "${KEEP_EXEC[@]}"; do
   chmod a+x "$path" || true
 done
-chmod 755 grok-bot grok-bot.bin
+chmod 755 grok-bot-linux grok-bot.bin
 chmod 755 sand 2>/dev/null || true
 find . -name '*.so' -type f -exec chmod a+x {} +
 find . -name '*.node' -type f -exec chmod a+x {} +
@@ -201,12 +201,12 @@ if [[ -f chrome_crashpad_handler ]]; then
   chmod 755 chrome_crashpad_handler
 fi
 
-cat >grok-bot.desktop <<'EOF'
+cat >grok-bot-linux.desktop <<'EOF'
 [Desktop Entry]
-Name=Grok Bot
+Name=Grok Bot Linux
 Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=grok-bot %U
-Icon=grok-bot
+Exec=grok-bot-linux %U
+Icon=grok-bot-linux
 Type=Application
 Categories=Utility;
 Terminal=false
@@ -220,10 +220,10 @@ EOF
 # CHROME_DESKTOP is unset. Hidden so it does not duplicate the menu entry.
 cat >sand.desktop <<'EOF'
 [Desktop Entry]
-Name=Grok Bot
+Name=Grok Bot Linux
 Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=grok-bot %U
-Icon=grok-bot
+Exec=grok-bot-linux %U
+Icon=grok-bot-linux
 Type=Application
 NoDisplay=true
 StartupNotify=true

@@ -62,14 +62,14 @@ Maintainer: grokbot-linux <noreply@localhost>
 Homepage: https://github.com/androso/grokbot-linux
 Installed-Size: ${INSTALLED_SIZE}
 Depends: ${DEPENDS}
-Provides: grok-bot, grokbot
+Provides: grok-bot-linux
 Conflicts: grok-bot
 Description: Grok Bot desktop agent (unofficial Linux port)
  Unofficial Grok Bot Linux port. Debian/Ubuntu package of Cursor's unpublished
  linux-x64 Grok Bot. Not affiliated with Cursor or xAI. Grok Bot remains
  proprietary; this package only wraps the upstream .deb.
  .
- Installs the slimmed Electron tree under /usr/share/grok-bot and a launcher
+ Installs the slimmed Electron tree under /usr/share/grok-bot-linux and a launcher
  that injects RAM flags plus --no-sandbox. Computer view needs --no-sandbox
  because of an upstream <webview> shared-memory crash
  (FATAL:platform_shared_memory_region_posix.cc).

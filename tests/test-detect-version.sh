@@ -33,7 +33,7 @@ fi
 check "launcher keeps renderer awake" grep -q -- '--disable-renderer-backgrounding' scripts/launcher.sh
 check "launcher disables background timer throttle" grep -q -- '--disable-background-timer-throttling' scripts/launcher.sh
 check "launcher disables occluded-window backgrounding" grep -q -- '--disable-backgrounding-occluded-windows' scripts/launcher.sh
-check "launcher sets CHROME_DESKTOP" grep -q 'CHROME_DESKTOP:-grok-bot.desktop' scripts/launcher.sh
+check "launcher sets CHROME_DESKTOP" grep -q 'CHROME_DESKTOP:-grok-bot-linux.desktop' scripts/launcher.sh
 check "launcher sets BAMF_DESKTOP_FILE_HINT" grep -q 'BAMF_DESKTOP_FILE_HINT' scripts/launcher.sh
 if grep -q -- '--disable-background-networking' scripts/launcher.sh; then
   echo "FAIL launcher still disables background networking (blocks agent events)" >&2
@@ -56,7 +56,7 @@ else
 fi
 check "rpm spec ExclusiveArch x86_64" grep -q '^ExclusiveArch:[[:space:]]*x86_64' packaging/grokbot-linux.spec
 check "rpm spec AutoReq no" grep -q '^AutoReq:[[:space:]]*no' packaging/grokbot-linux.spec
-check "rpm spec setuid chrome-sandbox" grep -q '%attr(4755,root,root) %{_datadir}/grok-bot/chrome-sandbox' packaging/grokbot-linux.spec
+check "rpm spec setuid chrome-sandbox" grep -q '%attr(4755,root,root) %{_datadir}/grok-bot-linux/chrome-sandbox' packaging/grokbot-linux.spec
 check "rpm spec sand:// MimeType" grep -q 'x-scheme-handler/sand' packaging/grokbot-linux.spec
 check "deb builder amd64" grep -q 'Architecture: amd64' scripts/deb.sh
 check "deb builder package name" grep -q 'Package: grokbot-linux' scripts/deb.sh

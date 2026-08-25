@@ -3,7 +3,7 @@ Upstream-Name: grokbot-linux
 Source: https://github.com/androso/grokbot-linux
 Comment: Unofficial Linux port. Not affiliated with Cursor or xAI.
 
-Files: usr/share/grok-bot/update-builder/*
+Files: usr/share/grok-bot-linux/update-builder/*
 Copyright: 2026 androso
 License: MIT
 

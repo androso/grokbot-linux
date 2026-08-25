@@ -20,13 +20,13 @@ make bootstrap-native
 
 If the tools are already present, use `make install-native`. Installing the same version again reinstalls the payload so a local rebuild actually lands.
 
-That puts the app in `/usr/share/grok-bot`, wrappers on `PATH` (`grok-bot`, `sand`, `grokbot`), a desktop entry, the `sand://` handler, and `grokbot-update-manager`. Launch from the menu or `grok-bot`.
+That puts the app in `/usr/share/grok-bot-linux`, wrappers on `PATH` (`grok-bot-linux`, `sand`), a desktop entry, the `sand://` handler, and `grokbot-update-manager`. Launch from the menu or `grok-bot-linux`.
 
 Atomic/ostree hosts (Silverblue, Kinoite, Bazzite) cannot use the native installer. Build in toolbox or distrobox.
 
 ## Uninstall
 
-Close Grok Bot, then remove the native package:
+Close Grok Bot Linux, then remove the native package:
 
 ```bash
 # Fedora / RHEL
@@ -93,7 +93,7 @@ auto_install_on_app_exit=true
 
 ## How the RAM flags work
 
-`scripts/launcher.sh` is copied into the tarball as `grok-bot`. Upstream's binary is renamed to `grok-bot.bin`. The wrapper always passes:
+`scripts/launcher.sh` is copied into the tarball as `grok-bot-linux`. Upstream's binary is renamed to `grok-bot.bin`. The wrapper always passes:
 
 - `--no-sandbox` — required for Computer view (see above)
 - `--renderer-process-limit=3` — browser + UI renderer + Computer `<webview>`; no spare renderers

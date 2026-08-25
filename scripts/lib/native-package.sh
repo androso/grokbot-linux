@@ -9,7 +9,7 @@ if ! command -v detect_package_format >/dev/null 2>&1; then
   source "${_GROKBOT_NATIVE_LIB}/linux-target-detect.sh"
 fi
 
-GROKBOT_NATIVE_RELEASE="${GROKBOT_NATIVE_RELEASE:-2}"
+GROKBOT_NATIVE_RELEASE="${GROKBOT_NATIVE_RELEASE:-3}"
 
 grokbot_native_release() {
   printf '%s\n' "$GROKBOT_NATIVE_RELEASE"
@@ -132,13 +132,13 @@ grokbot_write_desktop_files() {
   local applications="$1"
   local with_updater="${2:-1}"
   mkdir -p "$applications"
-  cat >"${applications}/grok-bot.desktop" <<'EOF'
+  cat >"${applications}/grok-bot-linux.desktop" <<'EOF'
 [Desktop Entry]
-Name=Grok Bot
-GenericName=Grok Bot
+Name=Grok Bot Linux
+GenericName=Grok Bot Linux
 Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=/usr/share/grok-bot/grok-bot %U
-Icon=grok-bot
+Exec=/usr/share/grok-bot-linux/grok-bot-linux %U
+Icon=grok-bot-linux
 Type=Application
 Categories=Utility;
 Terminal=false
@@ -148,7 +148,7 @@ MimeType=x-scheme-handler/sand;x-scheme-handler/grokbot;
 X-GNOME-UsesNotifications=true
 EOF
   if [[ "$with_updater" == "1" ]]; then
-    cat >>"${applications}/grok-bot.desktop" <<'EOF'
+    cat >>"${applications}/grok-bot-linux.desktop" <<'EOF'
 Actions=CheckForUpdates;
 
 [Desktop Action CheckForUpdates]
@@ -158,10 +158,10 @@ EOF
   fi
   cat >"${applications}/sand.desktop" <<'EOF'
 [Desktop Entry]
-Name=Grok Bot
+Name=Grok Bot Linux
 Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=/usr/share/grok-bot/grok-bot %U
-Icon=grok-bot
+Exec=/usr/share/grok-bot-linux/grok-bot-linux %U
+Icon=grok-bot-linux
 Type=Application
 NoDisplay=true
 StartupNotify=true
@@ -169,7 +169,7 @@ StartupWMClass=grok-bot
 X-GNOME-UsesNotifications=true
 EOF
   if command -v desktop-file-validate >/dev/null 2>&1; then
-    desktop-file-validate "${applications}/grok-bot.desktop"
+    desktop-file-validate "${applications}/grok-bot-linux.desktop"
     desktop-file-validate "${applications}/sand.desktop"
   fi
 }
@@ -206,7 +206,7 @@ grokbot_stage_native() {
     return 1
   fi
 
-  datadir="${destdir}/usr/share/grok-bot"
+  datadir="${destdir}/usr/share/grok-bot-linux"
   bindir="${destdir}/usr/bin"
   applications="${destdir}/usr/share/applications"
   icons="${destdir}/usr/share/icons/hicolor/256x256/apps"
@@ -216,9 +216,10 @@ grokbot_stage_native() {
 
   mkdir -p "$datadir" "$bindir" "$applications" "$icons" "$licenses"
   cp -a "${payload}/." "$datadir/"
-  install -m755 "${GROKBOT_REPO_ROOT}/scripts/launcher.sh" "${datadir}/grok-bot"
-  rm -f "${datadir}/grok-bot.desktop"
-  ln -sfn grok-bot "${datadir}/sand"
+  install -m755 "${GROKBOT_REPO_ROOT}/scripts/launcher.sh" "${datadir}/grok-bot-linux"
+  rm -f "${datadir}/grok-bot.desktop" "${datadir}/grok-bot-linux.desktop" "${datadir}/sand.desktop"
+  rm -f "${datadir}/grok-bot"
+  ln -sfn grok-bot-linux "${datadir}/sand"
   printf '%s\n' "$ver" >"${datadir}/VERSION"
   printf '%s\n' "$build_id" >"${datadir}/BUILD_ID"
   chmod 644 "${datadir}/VERSION" "${datadir}/BUILD_ID"
@@ -229,9 +230,8 @@ grokbot_stage_native() {
     return 1
   fi
 
-  ln -sfn ../share/grok-bot/grok-bot "${bindir}/grok-bot"
-  ln -sfn grok-bot "${bindir}/sand"
-  ln -sfn grok-bot "${bindir}/grokbot"
+  ln -sfn ../share/grok-bot-linux/grok-bot-linux "${bindir}/grok-bot-linux"
+  ln -sfn grok-bot-linux "${bindir}/sand"
 
   if [[ "$with_updater" == "1" ]]; then
     local builder_tgz
@@ -252,9 +252,9 @@ grokbot_stage_native() {
   grokbot_write_desktop_files "$applications" "$with_updater"
 
   if [[ -f "${payload}/grok-bot.png" ]]; then
-    install -m644 "${payload}/grok-bot.png" "${icons}/grok-bot.png"
+    install -m644 "${payload}/grok-bot.png" "${icons}/grok-bot-linux.png"
   elif [[ -f "${datadir}/grok-bot.png" ]]; then
-    install -m644 "${datadir}/grok-bot.png" "${icons}/grok-bot.png"
+    install -m644 "${datadir}/grok-bot.png" "${icons}/grok-bot-linux.png"
   fi
 
   grokbot_write_payload_license "${licenses}/LICENSE"

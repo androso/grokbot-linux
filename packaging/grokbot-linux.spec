@@ -8,7 +8,7 @@
 
 Name:           grokbot-linux
 Version:        %{grok_ver}
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Grok Bot desktop agent (unofficial Linux port)
 
 License:        Proprietary
@@ -92,9 +92,8 @@ Requires:       util-linux
 Requires:       xz
 %endif
 
-Provides:       grok-bot = %{version}-%{release}
-Provides:       grokbot = %{version}-%{release}
-# Official Cursor linux RPM (Package: grok-bot) would collide on /usr/bin/grok-bot.
+Provides:       grok-bot-linux = %{version}-%{release}
+# Official Cursor linux RPM (Package: grok-bot) would collide on /usr/bin/sand.
 Conflicts:      grok-bot
 
 %description
@@ -102,7 +101,7 @@ Unofficial Grok Bot Linux port. Fedora/RHEL package of Cursor's unpublished
 linux-x64 Grok Bot. Not affiliated with Cursor or xAI. Grok Bot remains
 proprietary; this package only wraps the upstream .deb.
 
-Installs the slimmed Electron tree under /usr/share/grok-bot and a launcher
+Installs the slimmed Electron tree under /usr/share/grok-bot-linux and a launcher
 that injects RAM flags plus --no-sandbox. Computer view needs --no-sandbox
 because of an upstream <webview> shared-memory crash
 (FATAL:platform_shared_memory_region_posix.cc).
@@ -119,28 +118,30 @@ trusted checkout with make update-native.
 chmod -R u+rwX,go+rX,go-w .
 
 %install
-install -dm755 %{buildroot}%{_datadir}/grok-bot \
+install -dm755 %{buildroot}%{_datadir}/grok-bot-linux \
                %{buildroot}%{_bindir} \
                %{buildroot}%{_datadir}/applications \
                %{buildroot}%{_datadir}/icons/hicolor/256x256/apps \
                %{buildroot}%{_licensedir}/%{name}
 
-cp -a . %{buildroot}%{_datadir}/grok-bot/
+cp -a . %{buildroot}%{_datadir}/grok-bot-linux/
 # Always ship the repo launcher so RPM rebuilds pick up flag fixes.
-install -m755 %{SOURCE1} %{buildroot}%{_datadir}/grok-bot/grok-bot
-rm -f %{buildroot}%{_datadir}/grok-bot/grok-bot.desktop
-ln -sf grok-bot %{buildroot}%{_datadir}/grok-bot/sand
-install -m644 %{SOURCE7} %{buildroot}%{_datadir}/grok-bot/VERSION
-install -m644 %{SOURCE8} %{buildroot}%{_datadir}/grok-bot/BUILD_ID
+install -m755 %{SOURCE1} %{buildroot}%{_datadir}/grok-bot-linux/grok-bot-linux
+rm -f %{buildroot}%{_datadir}/grok-bot-linux/grok-bot.desktop \
+      %{buildroot}%{_datadir}/grok-bot-linux/grok-bot-linux.desktop \
+      %{buildroot}%{_datadir}/grok-bot-linux/sand.desktop \
+      %{buildroot}%{_datadir}/grok-bot-linux/grok-bot
+ln -sf grok-bot-linux %{buildroot}%{_datadir}/grok-bot-linux/sand
+install -m644 %{SOURCE7} %{buildroot}%{_datadir}/grok-bot-linux/VERSION
+install -m644 %{SOURCE8} %{buildroot}%{_datadir}/grok-bot-linux/BUILD_ID
 
-if [ ! -x %{buildroot}%{_datadir}/grok-bot/grok-bot.bin ]; then
+if [ ! -x %{buildroot}%{_datadir}/grok-bot-linux/grok-bot.bin ]; then
   echo "error: grok-bot.bin missing from tarball" >&2
   exit 1
 fi
 
-ln -sf ../share/grok-bot/grok-bot %{buildroot}%{_bindir}/grok-bot
-ln -sf grok-bot %{buildroot}%{_bindir}/sand
-ln -sf grok-bot %{buildroot}%{_bindir}/grokbot
+ln -sf ../share/grok-bot-linux/grok-bot-linux %{buildroot}%{_bindir}/grok-bot-linux
+ln -sf grok-bot-linux %{buildroot}%{_bindir}/sand
 
 %if 0%{?package_with_updater}
 install -m755 %{SOURCE2} %{buildroot}%{_bindir}/grokbot-update-manager
@@ -148,18 +149,18 @@ install -dm755 %{buildroot}%{_userunitdir} \
                %{buildroot}%{_datadir}/polkit-1/actions
 install -m644 %{SOURCE3} %{buildroot}%{_userunitdir}/grokbot-update-manager.service
 install -m644 %{SOURCE5} %{buildroot}%{_datadir}/polkit-1/actions/org.grokbot.linux.update.policy
-tar -C %{buildroot}%{_datadir}/grok-bot -xzf %{SOURCE6}
+tar -C %{buildroot}%{_datadir}/grok-bot-linux -xzf %{SOURCE6}
 install -m755 %{SOURCE4} \
-  %{buildroot}%{_datadir}/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+  %{buildroot}%{_datadir}/grok-bot-linux/update-builder/packaging/grokbot-update-manager-user-service.sh
 %endif
 
-cat > %{buildroot}%{_datadir}/applications/grok-bot.desktop <<'EOF'
+cat > %{buildroot}%{_datadir}/applications/grok-bot-linux.desktop <<'EOF'
 [Desktop Entry]
-Name=Grok Bot
-GenericName=Grok Bot
+Name=Grok Bot Linux
+GenericName=Grok Bot Linux
 Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=/usr/share/grok-bot/grok-bot %U
-Icon=grok-bot
+Exec=/usr/share/grok-bot-linux/grok-bot-linux %U
+Icon=grok-bot-linux
 Type=Application
 Categories=Utility;
 Terminal=false
@@ -169,7 +170,7 @@ MimeType=x-scheme-handler/sand;x-scheme-handler/grokbot;
 X-GNOME-UsesNotifications=true
 EOF
 %if 0%{?package_with_updater}
-cat >> %{buildroot}%{_datadir}/applications/grok-bot.desktop <<'EOF'
+cat >> %{buildroot}%{_datadir}/applications/grok-bot-linux.desktop <<'EOF'
 Actions=CheckForUpdates;
 
 [Desktop Action CheckForUpdates]
@@ -179,25 +180,25 @@ EOF
 %endif
 cat > %{buildroot}%{_datadir}/applications/sand.desktop <<'EOF'
 [Desktop Entry]
-Name=Grok Bot
+Name=Grok Bot Linux
 Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=/usr/share/grok-bot/grok-bot %U
-Icon=grok-bot
+Exec=/usr/share/grok-bot-linux/grok-bot-linux %U
+Icon=grok-bot-linux
 Type=Application
 NoDisplay=true
 StartupNotify=true
 StartupWMClass=grok-bot
 X-GNOME-UsesNotifications=true
 EOF
-desktop-file-validate %{buildroot}%{_datadir}/applications/grok-bot.desktop
+desktop-file-validate %{buildroot}%{_datadir}/applications/grok-bot-linux.desktop
 desktop-file-validate %{buildroot}%{_datadir}/applications/sand.desktop
 desktop-file-install --dir=%{buildroot}%{_datadir}/applications \
-  %{buildroot}%{_datadir}/applications/grok-bot.desktop \
+  %{buildroot}%{_datadir}/applications/grok-bot-linux.desktop \
   %{buildroot}%{_datadir}/applications/sand.desktop
 
 if [ -f grok-bot.png ]; then
   install -m644 grok-bot.png \
-    %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/grok-bot.png
+    %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/grok-bot-linux.png
 fi
 
 cat > %{buildroot}%{_licensedir}/%{name}/LICENSE <<'EOF'
@@ -206,8 +207,8 @@ This package is an unofficial Linux repack of Cursor's linux-x64 .deb.
 See terms at https://grok.com and inside resources/app.asar.
 EOF
 
-if [ -f %{buildroot}%{_datadir}/grok-bot/chrome-sandbox ]; then
-  chmod 4755 %{buildroot}%{_datadir}/grok-bot/chrome-sandbox
+if [ -f %{buildroot}%{_datadir}/grok-bot-linux/chrome-sandbox ]; then
+  chmod 4755 %{buildroot}%{_datadir}/grok-bot-linux/chrome-sandbox
 fi
 
 %post
@@ -215,7 +216,7 @@ fi
 gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
 update-desktop-database -q %{_datadir}/applications &>/dev/null || :
 %if 0%{?package_with_updater}
-SERVICE_HELPER=%{_datadir}/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+SERVICE_HELPER=%{_datadir}/grok-bot-linux/update-builder/packaging/grokbot-update-manager-user-service.sh
 if [ -f "$SERVICE_HELPER" ]; then
   . "$SERVICE_HELPER"
   if [ "${1:-0}" -eq 1 ]; then
@@ -228,7 +229,7 @@ fi
 
 %preun
 %if 0%{?package_with_updater}
-SERVICE_HELPER=%{_datadir}/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+SERVICE_HELPER=%{_datadir}/grok-bot-linux/update-builder/packaging/grokbot-update-manager-user-service.sh
 if [ -f "$SERVICE_HELPER" ]; then
   . "$SERVICE_HELPER"
   if [ "${1:-1}" -eq 0 ]; then
@@ -243,7 +244,7 @@ fi
 gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
 update-desktop-database -q %{_datadir}/applications &>/dev/null || :
 %if 0%{?package_with_updater}
-SERVICE_HELPER=%{_datadir}/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
+SERVICE_HELPER=%{_datadir}/grok-bot-linux/update-builder/packaging/grokbot-update-manager-user-service.sh
 if [ -f "$SERVICE_HELPER" ]; then
   . "$SERVICE_HELPER"
   grokbot_reload_user_managers || true
@@ -252,14 +253,13 @@ fi
 
 %files
 %license %{_licensedir}/%{name}/LICENSE
-%{_datadir}/grok-bot
-%attr(4755,root,root) %{_datadir}/grok-bot/chrome-sandbox
-%{_bindir}/grok-bot
-%{_bindir}/grokbot
+%{_datadir}/grok-bot-linux
+%attr(4755,root,root) %{_datadir}/grok-bot-linux/chrome-sandbox
+%{_bindir}/grok-bot-linux
 %{_bindir}/sand
-%{_datadir}/applications/grok-bot.desktop
+%{_datadir}/applications/grok-bot-linux.desktop
 %{_datadir}/applications/sand.desktop
-%{_datadir}/icons/hicolor/256x256/apps/grok-bot.png
+%{_datadir}/icons/hicolor/256x256/apps/grok-bot-linux.png
 %if 0%{?package_with_updater}
 %{_bindir}/grokbot-update-manager
 %{_userunitdir}/grokbot-update-manager.service
@@ -267,6 +267,9 @@ fi
 %endif
 
 %changelog
+* Tue Aug 25 2026 grokbot-linux <noreply@localhost> - 0.24.0-3
+- Rename launcher, desktop entry, and payload dir to grok-bot-linux.
+
 * Mon Aug 24 2026 grokbot-linux <noreply@localhost> - 0.24.0-2
 - Linux desktop notifications: keep renderer awake, desktop-entry hints, sand.desktop alias.
 - dnf reinstall when NEVRA is unchanged so payload rebuilds actually install.

@@ -2,16 +2,16 @@
 set -eu
 HERE=$(dirname "$(readlink -f "$0")")
 BIN="$HERE/grok-bot.bin"
-export CHROME_DESKTOP="${CHROME_DESKTOP:-grok-bot.desktop}"
+export CHROME_DESKTOP="${CHROME_DESKTOP:-grok-bot-linux.desktop}"
 
 # Electron's Linux libnotify path sets the desktop-entry hint from
 # CHROME_DESKTOP / BAMF_DESKTOP_FILE_HINT. The app package name is
 # "sand", so also keep sand.desktop installed as a hidden alias.
 if [ -z "${BAMF_DESKTOP_FILE_HINT:-}" ]; then
-  if [ -f /usr/share/applications/grok-bot.desktop ]; then
-    export BAMF_DESKTOP_FILE_HINT=/usr/share/applications/grok-bot.desktop
-  elif [ -f "$HERE/grok-bot.desktop" ]; then
-    export BAMF_DESKTOP_FILE_HINT="$HERE/grok-bot.desktop"
+  if [ -f /usr/share/applications/grok-bot-linux.desktop ]; then
+    export BAMF_DESKTOP_FILE_HINT=/usr/share/applications/grok-bot-linux.desktop
+  elif [ -f "$HERE/grok-bot-linux.desktop" ]; then
+    export BAMF_DESKTOP_FILE_HINT="$HERE/grok-bot-linux.desktop"
   fi
 fi
 if [ -z "${GIO_LAUNCHED_DESKTOP_FILE:-}" ] && [ -n "${BAMF_DESKTOP_FILE_HINT:-}" ]; then
