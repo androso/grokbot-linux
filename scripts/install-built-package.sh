@@ -107,9 +107,9 @@ case "$format" in
     ;;
   deb)
     if dpkg-query -W grokbot-linux >/dev/null 2>&1; then
-      run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "$artifact"
+      run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --reinstall "$artifact"
     else
-      run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y "$artifact"
+      run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "$artifact"
     fi
     ;;
   pacman)

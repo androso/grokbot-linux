@@ -40,8 +40,6 @@ CONFIG_FILE="${CONFIG_DIR}/config"
 PACKAGES_DIR="${CACHE_DIR}/packages"
 BUILD_DIR="${CACHE_DIR}/build"
 LOCK_FILE="${STATE_DIR}/lock"
-INSTALLED_PACKAGE="${PACKAGES_DIR}/installed.package"
-LEGACY_INSTALLED_RPM="${PACKAGES_DIR}/installed.rpm"
 
 STATE_PY=""
 if [[ -n "$BUILDER_ROOT" && -f "${BUILDER_ROOT}/scripts/lib/update_state.py" ]]; then
@@ -367,6 +365,21 @@ validate_package_path() {
   esac
 }
 
+package_suffix() {
+  local package_path="$1"
+  case "$package_path" in
+    *.rpm) printf '.rpm\n' ;;
+    *.deb) printf '.deb\n' ;;
+    *.pkg.tar.zst) printf '.pkg.tar.zst\n' ;;
+    *.pkg.tar.xz) printf '.pkg.tar.xz\n' ;;
+    *.pkg.tar.gz) printf '.pkg.tar.gz\n' ;;
+    *)
+      echo "error: unsupported package: ${package_path}" >&2
+      return 1
+      ;;
+  esac
+}
+
 install_cmd_for_path() {
   local package_path="$1" rollback="${2:-0}" prefix
   if [[ "$rollback" == "1" ]]; then
@@ -439,10 +452,12 @@ install_rpm_privileged() {
 install_deb_privileged() {
   local deb_path="$1"
   validate_deb_path "$deb_path"
+  # --allow-downgrades is required for rollback to an older Version.
+  # --reinstall covers same-version payload rebuilds.
   if dpkg-query -W grokbot-linux >/dev/null 2>&1; then
-    env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "$deb_path"
+    env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --reinstall "$deb_path"
   else
-    env DEBIAN_FRONTEND=noninteractive apt-get install -y "$deb_path"
+    env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "$deb_path"
   fi
 }
 
@@ -602,15 +617,37 @@ prepare_candidate() {
     | state_merge >/dev/null
 }
 
+clear_installed_package_copies() {
+  rm -f "${PACKAGES_DIR}/installed.package" \
+    "${PACKAGES_DIR}/installed.rpm" \
+    "${PACKAGES_DIR}/installed.deb" \
+    "${PACKAGES_DIR}/installed.pkg.tar.zst" \
+    "${PACKAGES_DIR}/installed.pkg.tar.xz" \
+    "${PACKAGES_DIR}/installed.pkg.tar.gz"
+}
+
+remember_installed_package() {
+  local package_path="$1" suffix dest
+  suffix="$(package_suffix "$package_path")"
+  dest="${PACKAGES_DIR}/installed${suffix}"
+  mkdir -p "$PACKAGES_DIR"
+  clear_installed_package_copies
+  cp -a "$package_path" "$dest"
+}
+
 current_installed_package() {
-  if [[ -f "$INSTALLED_PACKAGE" ]]; then
-    printf '%s\n' "$INSTALLED_PACKAGE"
-    return 0
-  fi
-  if [[ -f "$LEGACY_INSTALLED_RPM" ]]; then
-    printf '%s\n' "$LEGACY_INSTALLED_RPM"
-    return 0
-  fi
+  local candidate
+  for candidate in \
+    "${PACKAGES_DIR}/installed.rpm" \
+    "${PACKAGES_DIR}/installed.deb" \
+    "${PACKAGES_DIR}/installed.pkg.tar.zst" \
+    "${PACKAGES_DIR}/installed.pkg.tar.xz" \
+    "${PACKAGES_DIR}/installed.pkg.tar.gz"; do
+    if [[ -f "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
   return 1
 }
 
@@ -638,6 +675,7 @@ cmd_install_ready_locked() {
         [[ "$rollback_name" =~ ^grokbot-linux-[0-9].*\.rpm$ ]] || rollback_name="grokbot-linux-0.0.0-0.x86_64.rpm"
         ;;
       *.deb)
+        rollback_name="$(dpkg-deb -f "$rollback_src" Package 2>/dev/null || true)_$(dpkg-deb -f "$rollback_src" Version 2>/dev/null || true)_$(dpkg-deb -f "$rollback_src" Architecture 2>/dev/null || true).deb"
         [[ "$rollback_name" =~ ^grokbot-linux_[0-9].*_amd64\.deb$ ]] || rollback_name="grokbot-linux_0.0.0-0_amd64.deb"
         ;;
       *.pkg.tar.*)
@@ -653,7 +691,7 @@ cmd_install_ready_locked() {
     notify "Grok Bot update failed" "The package manager could not install the update."
     return 1
   fi
-  cp -a "$package_path" "$INSTALLED_PACKAGE"
+  remember_installed_package "$package_path"
   refresh_installed_facts
   printf '{"status":"installed","waiting_for_app_exit_auto_install":false,"error_message":null,"candidate_version":null,"candidate_build_id":null}\n' | state_merge >/dev/null
   notify "Grok Bot updated" "The new package is installed."

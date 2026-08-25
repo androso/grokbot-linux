@@ -33,7 +33,10 @@ check "updater reinstalls same NEVRA" grep -q 'dnf reinstall' scripts/update-man
 check "updater uses zypper force reinstall" grep -q 'zypper --non-interactive install --force' scripts/update-manager.sh
 check "install helper reinstalls same NEVRA" grep -q 'dnf reinstall' scripts/install-built-package.sh
 check "install helper uses zypper" grep -q 'zypper --non-interactive install' scripts/install-built-package.sh
-check "install helper uses apt reinstall" grep -q 'apt-get install -y --reinstall' scripts/install-built-package.sh
+check "install helper uses apt reinstall" grep -q 'apt-get install -y --allow-downgrades --reinstall' scripts/install-built-package.sh
+check "install helper apt allows downgrades" grep -q -- '--allow-downgrades' scripts/install-built-package.sh
+check "updater apt allows downgrades" grep -q -- '--allow-downgrades' scripts/update-manager.sh
+check "updater retains installed package suffix" grep -q 'installed\${suffix}' scripts/update-manager.sh
 check "install helper uses pacman -U" grep -q 'pacman -U --noconfirm' scripts/install-built-package.sh
 check "spec Release 3" grep -q '^Release:[[:space:]]*3' packaging/grokbot-linux.spec
 check "updater builds from Cursor feeds" grep -q 'scripts/port.sh' scripts/update-manager.sh
