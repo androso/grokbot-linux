@@ -18,6 +18,8 @@ make bootstrap-native
 - Debian, Ubuntu, Mint, Pop!_OS, Zorin, MX, elementary: `.deb` via `apt`
 - Arch, CachyOS, EndeavourOS, Manjaro: `pkg.tar.zst` via `pacman`
 
+Version discovery reads the darwin/win32 Cursor update API (the Linux feed is empty), reconstructs the linux-x64 `.deb` URL from the `buildId`, and HEADs it. If that HEAD is not 200, the build fails.
+
 If the tools are already present, use `make install-native`. Installing the same version again reinstalls the payload so a local rebuild actually lands.
 
 That puts the app in `/usr/share/grok-bot-linux`, wrappers on `PATH` (`grok-bot-linux`, `sand`), a desktop entry, the `sand://` handler, and `grokbot-update-manager`. Launch from the menu or `grok-bot-linux`.
@@ -104,18 +106,6 @@ auto_install_on_app_exit=true
 It does **not** pass `--single-process` or `--renderer-process-limit=1` (those break Computer view). GPU stays on unless `GROKBOT_DISABLE_GPU=1`.
 
 Wayland sessions (`WAYLAND_DISPLAY` set) also get `--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations`.
-
-## Build from the `.deb`
-
-```bash
-bash scripts/detect-version.sh
-bash scripts/port.sh 0.24.0 302d75da596fc8d11ee0446a19b31c33c6676c2c
-make package
-```
-
-`scripts/port.sh` with no args calls `detect-version.sh` first and uses that `deb_url`. Output is `dist/Grok_Bot_<ver>_linux_x64.tar.gz`. `make package` wraps that tarball in the host format: `scripts/rpm.sh` (Fedora/RHEL), `scripts/deb.sh` (Debian/Ubuntu), or `scripts/pkg.sh` (Arch). `make bootstrap-native` runs the same path and then installs the newest package.
-
-Version discovery reads the darwin/win32 Cursor update API (the Linux feed is empty), takes the 40-hex `buildId` from the download URL, and HEADs the reconstructed linux-x64 `.deb`. If that HEAD is not 200, the build fails. This pass does not fuse a Windows `.exe` or a macOS `.dmg`.
 
 ## License
 
