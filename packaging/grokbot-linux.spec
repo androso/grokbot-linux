@@ -1,4 +1,4 @@
-# grokbot-linux.spec — Fedora package of the low-RAM linux-x64 Grok Bot tarball.
+# grokbot-linux.spec — native RPM of the low-RAM linux-x64 Grok Bot tarball.
 #
 # Payload is dist/Grok_Bot_<ver>_linux_x64.tar.gz from scripts/port.sh.
 # Build with scripts/rpm.sh so _topdir stays inside the repo.
@@ -8,20 +8,14 @@
 
 Name:           grokbot-linux
 Version:        %{grok_ver}
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Grok Bot desktop agent (unofficial Linux port)
 
 License:        Proprietary
 URL:            https://github.com/androso/grokbot-linux
 Source0:        Grok_Bot_%{version}_linux_x64.tar.gz
-Source1:        launcher.sh
-Source2:        update-manager.sh
-Source3:        grokbot-update-manager.service
-Source4:        grokbot-update-manager-user-service.sh
-Source5:        org.grokbot.linux.update.policy
-Source6:        update-builder.tar.gz
-Source7:        VERSION
-Source8:        BUILD_ID
+# rpm.sh also places launcher, desktop files, update-builder.tar.gz,
+# PAYLOAD_LICENSE, and stage-package-tree.sh in _sourcedir.
 
 # Bundled Electron: debuginfo/strip break the binary and take minutes.
 %global debug_package %{nil}
@@ -37,6 +31,7 @@ AutoProv:       no
 
 ExclusiveArch:  x86_64
 
+BuildRequires:  bash
 BuildRequires:  coreutils
 BuildRequires:  desktop-file-utils
 BuildRequires:  findutils
@@ -45,16 +40,51 @@ BuildRequires:  tar
 %{!?_userunitdir: %global _userunitdir /usr/lib/systemd/user}
 
 Requires:       /bin/sh
+Requires:       ca-certificates
+Requires:       hicolor-icon-theme
+Requires:       xdg-utils
+%if 0%{?suse_version}
+Requires:       cairo
+Requires:       gtk3
+Requires:       libX11-6
+Requires:       libXcomposite1
+Requires:       libXdamage1
+Requires:       libXext6
+Requires:       libXfixes3
+Requires:       libXrandr2
+Requires:       libXss1
+Requires:       libXtst6
+Requires:       libasound2
+Requires:       libatk-bridge-2_0-0
+Requires:       libatomic1
+Requires:       at-spi2-core
+Requires:       libcups2
+Requires:       libdbus-1-3
+Requires:       libdrm2
+Requires:       libexpat1
+Requires:       libgbm1
+Requires:       libnotify4
+Requires:       libpulse0
+Requires:       libsecret-1-0
+Requires:       libuuid1
+Requires:       libvulkan1
+Requires:       libwayland-client0
+Requires:       libxcb1
+Requires:       libxkbcommon0
+Requires:       Mesa-libEGL1
+Requires:       Mesa-libGL1
+Requires:       mozilla-nspr
+Requires:       mozilla-nss
+Requires:       pango
+%else
 Requires:       alsa-lib
 Requires:       at-spi2-atk
 Requires:       at-spi2-core
-Requires:       ca-certificates
 Requires:       cairo
 Requires:       cups-libs
 Requires:       dbus-libs
 Requires:       expat
 Requires:       gtk3
-Requires:       hicolor-icon-theme
 Requires:       libX11
 Requires:       libXScrnSaver
 Requires:       libXcomposite
@@ -79,17 +109,17 @@ Requires:       nss
 Requires:       pango
 Requires:       pulseaudio-libs
 Requires:       vulkan-loader
-Requires:       xdg-utils
+%endif
 %if 0%{?package_with_updater}
 Requires:       curl
 Requires:       desktop-file-utils
 Requires:       dpkg
-Requires:       polkit
 Requires:       python3
 Requires:       rpm-build
 Requires:       tar
 Requires:       util-linux
 Requires:       xz
+Requires:       polkit
 %endif
 
 Provides:       grok-bot = %{version}-%{release}
@@ -98,9 +128,9 @@ Provides:       grokbot = %{version}-%{release}
 Conflicts:      grok-bot
 
 %description
-Unofficial Grok Bot Linux port. Fedora package of Cursor's unpublished
-linux-x64 Grok Bot. Not affiliated with Cursor or xAI. Grok Bot remains
-proprietary; this package only wraps the upstream .deb.
+Unofficial Grok Bot Linux port. RPM of Cursor's unpublished linux-x64
+Grok Bot. Not affiliated with Cursor or xAI. Grok Bot remains proprietary;
+this package only wraps the upstream .deb.
 
 Installs the slimmed Electron tree under /usr/share/grok-bot and a launcher
 that injects RAM flags plus --no-sandbox. Computer view needs --no-sandbox
@@ -108,7 +138,7 @@ because of an upstream <webview> shared-memory crash
 (FATAL:platform_shared_memory_region_posix.cc).
 %if 0%{?package_with_updater}
 Local updates check Cursor's feeds, rebuild this RPM, and wait for the
-app to exit before dnf install.
+app to exit before installing the package.
 %else
 This package was built without grokbot-update-manager. Update from a
 trusted checkout with make update-native.
@@ -119,96 +149,14 @@ trusted checkout with make update-native.
 chmod -R u+rwX,go+rX,go-w .
 
 %install
-install -dm755 %{buildroot}%{_datadir}/grok-bot \
-               %{buildroot}%{_bindir} \
-               %{buildroot}%{_datadir}/applications \
-               %{buildroot}%{_datadir}/icons/hicolor/256x256/apps \
-               %{buildroot}%{_licensedir}/%{name}
-
-cp -a . %{buildroot}%{_datadir}/grok-bot/
-# Always ship the repo launcher so RPM rebuilds pick up flag fixes.
-install -m755 %{SOURCE1} %{buildroot}%{_datadir}/grok-bot/grok-bot
-rm -f %{buildroot}%{_datadir}/grok-bot/grok-bot.desktop
-ln -sf grok-bot %{buildroot}%{_datadir}/grok-bot/sand
-install -m644 %{SOURCE7} %{buildroot}%{_datadir}/grok-bot/VERSION
-install -m644 %{SOURCE8} %{buildroot}%{_datadir}/grok-bot/BUILD_ID
-
-if [ ! -x %{buildroot}%{_datadir}/grok-bot/grok-bot.bin ]; then
-  echo "error: grok-bot.bin missing from tarball" >&2
-  exit 1
-fi
-
-ln -sf ../share/grok-bot/grok-bot %{buildroot}%{_bindir}/grok-bot
-ln -sf grok-bot %{buildroot}%{_bindir}/sand
-ln -sf grok-bot %{buildroot}%{_bindir}/grokbot
-
-%if 0%{?package_with_updater}
-install -m755 %{SOURCE2} %{buildroot}%{_bindir}/grokbot-update-manager
-install -dm755 %{buildroot}%{_userunitdir} \
-               %{buildroot}%{_datadir}/polkit-1/actions
-install -m644 %{SOURCE3} %{buildroot}%{_userunitdir}/grokbot-update-manager.service
-install -m644 %{SOURCE5} %{buildroot}%{_datadir}/polkit-1/actions/org.grokbot.linux.update.policy
-tar -C %{buildroot}%{_datadir}/grok-bot -xzf %{SOURCE6}
-install -m755 %{SOURCE4} \
-  %{buildroot}%{_datadir}/grok-bot/update-builder/packaging/grokbot-update-manager-user-service.sh
-%endif
-
-cat > %{buildroot}%{_datadir}/applications/grok-bot.desktop <<'EOF'
-[Desktop Entry]
-Name=Grok Bot
-GenericName=Grok Bot
-Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=/usr/share/grok-bot/grok-bot %U
-Icon=grok-bot
-Type=Application
-Categories=Utility;
-Terminal=false
-StartupNotify=true
-StartupWMClass=grok-bot
-MimeType=x-scheme-handler/sand;x-scheme-handler/grokbot;
-X-GNOME-UsesNotifications=true
-EOF
-%if 0%{?package_with_updater}
-cat >> %{buildroot}%{_datadir}/applications/grok-bot.desktop <<'EOF'
-Actions=CheckForUpdates;
-
-[Desktop Action CheckForUpdates]
-Name=Check for updates
-Exec=/usr/bin/grokbot-update-manager check-now
-EOF
-%endif
-cat > %{buildroot}%{_datadir}/applications/sand.desktop <<'EOF'
-[Desktop Entry]
-Name=Grok Bot
-Comment=Grok Bot desktop agent (low-RAM Linux port)
-Exec=/usr/share/grok-bot/grok-bot %U
-Icon=grok-bot
-Type=Application
-NoDisplay=true
-StartupNotify=true
-StartupWMClass=grok-bot
-X-GNOME-UsesNotifications=true
-EOF
-desktop-file-validate %{buildroot}%{_datadir}/applications/grok-bot.desktop
-desktop-file-validate %{buildroot}%{_datadir}/applications/sand.desktop
-desktop-file-install --dir=%{buildroot}%{_datadir}/applications \
-  %{buildroot}%{_datadir}/applications/grok-bot.desktop \
-  %{buildroot}%{_datadir}/applications/sand.desktop
-
-if [ -f grok-bot.png ]; then
-  install -m644 grok-bot.png \
-    %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/grok-bot.png
-fi
-
-cat > %{buildroot}%{_licensedir}/%{name}/LICENSE <<'EOF'
-Grok Bot is proprietary software of Cursor / xAI.
-This package is an unofficial Linux repack of Cursor's linux-x64 .deb.
-See terms at https://grok.com and inside resources/app.asar.
-EOF
-
-if [ -f %{buildroot}%{_datadir}/grok-bot/chrome-sandbox ]; then
-  chmod 4755 %{buildroot}%{_datadir}/grok-bot/chrome-sandbox
-fi
+export DESTDIR=%{buildroot}
+export PREFIX=%{_prefix}
+export PACKAGE_WITH_UPDATER=%{package_with_updater}
+export PAYLOAD_DIR="$PWD"
+export GROKBOT_PACKAGING_SOURCES=%{_sourcedir}
+export USERUNIT_DIR=%{_userunitdir}
+export LICENSE_DIR=%{_licensedir}/%{name}
+bash %{_sourcedir}/stage-package-tree.sh
 
 %post
 /bin/touch --no-create %{_datadir}/icons/hicolor &>/dev/null || :
@@ -267,6 +215,10 @@ fi
 %endif
 
 %changelog
+* Tue Aug 25 2026 grokbot-linux <noreply@localhost> - 0.24.0-3
+- Native Debian and Arch packages share this payload layout.
+- openSUSE Requires names; zypper can install the RPM.
+
 * Mon Aug 24 2026 grokbot-linux <noreply@localhost> - 0.24.0-2
 - Linux desktop notifications: keep renderer awake, desktop-entry hints, sand.desktop alias.
 - dnf reinstall when NEVRA is unchanged so payload rebuilds actually install.

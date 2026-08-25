@@ -1,0 +1,88 @@
+# Maintainer: grokbot-linux <noreply@localhost>
+pkgname=grokbot-linux
+pkgver=@VER@
+pkgrel=@RELEASE@
+pkgdesc='Grok Bot desktop agent (unofficial Linux port)'
+arch=('x86_64')
+url='https://github.com/androso/grokbot-linux'
+license=('custom:proprietary')
+depends=(
+  alsa-lib
+  at-spi2-core
+  ca-certificates
+  cairo
+  cups
+  dbus
+  expat
+  gcc-libs
+  gtk3
+  hicolor-icon-theme
+  libdrm
+  libnotify
+  libpulse
+  libsecret
+  libx11
+  libxcomposite
+  libxdamage
+  libxext
+  libxfixes
+  libxkbcommon
+  libxrandr
+  libxss
+  libxtst
+  libxcb
+  mesa
+  nspr
+  nss
+  pango
+  util-linux-libs
+  vulkan-icd-loader
+  wayland
+  xdg-utils
+  @UPDATER_DEPENDS@
+)
+provides=('grok-bot' 'grokbot')
+conflicts=('grok-bot' 'grok-bot-bin')
+options=('!strip' '!debug')
+source=(
+  "Grok_Bot_${pkgver}_linux_x64.tar.gz"
+  launcher.sh
+  update-manager.sh
+  grokbot-update-manager.service
+  grokbot-update-manager-user-service.sh
+  org.grokbot.linux.update.policy
+  grok-bot.desktop
+  sand.desktop
+  PAYLOAD_LICENSE
+  stage-package-tree.sh
+  update-builder.tar.gz
+  VERSION
+  BUILD_ID
+)
+noextract=('update-builder.tar.gz')
+sha256sums=(
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+)
+
+package() {
+  export DESTDIR="$pkgdir"
+  export PREFIX=/usr
+  export PACKAGE_WITH_UPDATER=@PACKAGE_WITH_UPDATER@
+  export PAYLOAD_DIR="$srcdir/Grok_Bot_${pkgver}_linux_x64"
+  export GROKBOT_PACKAGING_SOURCES="$srcdir"
+  export USERUNIT_DIR=/usr/lib/systemd/user
+  export LICENSE_DIR="/usr/share/licenses/${pkgname}"
+  bash "$srcdir/stage-package-tree.sh"
+}

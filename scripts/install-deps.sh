@@ -21,8 +21,8 @@ fail() { printf '[deps][ERROR] %s\n' "$*" >&2; exit 1; }
 install_apt() {
   run_privileged apt-get update -qq
   run_privileged env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    bash ca-certificates curl dpkg-dev findutils make python3 tar unzip \
-    util-linux xz-utils desktop-file-utils binutils
+    bash ca-certificates curl dpkg-dev fakeroot findutils make python3 tar unzip \
+    util-linux xz-utils desktop-file-utils binutils pkexec libnotify-bin
 }
 
 install_dnf() {

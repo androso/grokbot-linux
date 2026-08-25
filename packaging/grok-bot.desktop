@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Grok Bot
+GenericName=Grok Bot
+Comment=Grok Bot desktop agent (low-RAM Linux port)
+Exec=/usr/share/grok-bot/grok-bot %U
+Icon=grok-bot
+Type=Application
+Categories=Utility;
+Terminal=false
+StartupNotify=true
+StartupWMClass=grok-bot
+MimeType=x-scheme-handler/sand;x-scheme-handler/grokbot;
+X-GNOME-UsesNotifications=true

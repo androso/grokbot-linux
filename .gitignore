@@ -6,6 +6,7 @@ dist/
 workdirs/
 .work/
 .rpmbuild/
+.pkgbuild/
 __pycache__/
 *.pyc
 *.pyo
