@@ -163,9 +163,9 @@ mkdir -p "$DIST_DIR"
 DEB_PATH="${DIST_DIR}/grokbot-linux_${VER}-${PACKAGE_RELEASE}_amd64.deb"
 echo "dpkg-deb grokbot-linux ${VER} from ${TARBALL}" >&2
 if command -v fakeroot >/dev/null 2>&1; then
-  fakeroot dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB_PATH"
+  fakeroot dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB_PATH" >&2
 else
-  dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB_PATH"
+  dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB_PATH" >&2
 fi
 
 if [[ ! -f "$DEB_PATH" ]]; then

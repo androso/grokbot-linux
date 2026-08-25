@@ -42,7 +42,7 @@ fi
 echo "makepkg grokbot-linux ${VER} from ${TARBALL}" >&2
 (
   cd "$PKGDIR"
-  makepkg -f --nodeps
+  makepkg -f --nodeps >&2
 )
 
 mkdir -p "$DIST_DIR"

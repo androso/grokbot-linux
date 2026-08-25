@@ -42,7 +42,7 @@ else
   echo "ok  launcher does not disable background networking"
 fi
 check "port desktop uses notifications" grep -q 'X-GNOME-UsesNotifications=true' scripts/port.sh
-check "rpm desktop uses notifications" grep -q 'X-GNOME-UsesNotifications=true' packaging/grokbot-linux.spec
+check "package desktop uses notifications" grep -q 'X-GNOME-UsesNotifications=true' packaging/grok-bot.desktop
 check "port ships sand.desktop alias" grep -q 'cat >sand.desktop' scripts/port.sh
 check "rpm ships sand.desktop alias" grep -q '%{_datadir}/applications/sand.desktop' packaging/grokbot-linux.spec
 check "launcher sets GIO_LAUNCHED_DESKTOP_FILE" grep -q 'GIO_LAUNCHED_DESKTOP_FILE' scripts/launcher.sh
@@ -55,7 +55,7 @@ fi
 check "rpm spec ExclusiveArch x86_64" grep -q '^ExclusiveArch:[[:space:]]*x86_64' packaging/grokbot-linux.spec
 check "rpm spec AutoReq no" grep -q '^AutoReq:[[:space:]]*no' packaging/grokbot-linux.spec
 check "rpm spec setuid chrome-sandbox" grep -q '%attr(4755,root,root) %{_datadir}/grok-bot/chrome-sandbox' packaging/grokbot-linux.spec
-check "rpm spec sand:// MimeType" grep -q 'x-scheme-handler/sand' packaging/grokbot-linux.spec
+check "package desktop sand:// MimeType" grep -q 'x-scheme-handler/sand' packaging/grok-bot.desktop
 
 FIXTURE_JSON='{"url":"https://downloads.cursor.com/grokbot/stable/302d75da596fc8d11ee0446a19b31c33c6676c2c/darwin/arm64/Cursor-darwin-arm64.zip","name":"0.24.0"}'
 FEED_OUT="$(printf '%s\n' "$FIXTURE_JSON" | python3 scripts/lib/feed.py)"
