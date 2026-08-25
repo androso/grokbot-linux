@@ -95,10 +95,10 @@ auto_install_on_app_exit=true
 
 `scripts/launcher.sh` is copied into the tarball as `grok-bot-linux`. Upstream's binary is renamed to `grok-bot.bin`. The wrapper always passes:
 
-- `--no-sandbox` — required for Computer view (see above)
+- `--no-sandbox` — required for Computer view. Upstream Electron crash-loops a sandboxed `<webview>` with `FATAL:platform_shared_memory_region_posix.cc`. The official Cursor `.deb` has the same bug on Ubuntu. The flag weakens Chromium process isolation; it is required for Computer view, not optional.
 - `--renderer-process-limit=3` — browser + UI renderer + Computer `<webview>`; no spare renderers
 - `--js-flags="--optimize-for-size --max-old-space-size=384 --max-semi-space-size=4"` — V8 in Electron 42 rejects a comma-joined value as one unknown flag, so this is one switch with spaces
-- crash reporter, extensions, sync, and related Chromium background services off. The `chrome_crashpad_handler` binary stays in the tree: Electron still spawns it at init, and a stub or a missing file blocks GPU and renderer startup
+- Chromium crash reporter, extensions, sync, and related browser background services off. Those are Chrome-the-browser features Grok Bot does not use; leaving them on wastes RAM. The `chrome_crashpad_handler` binary still has to stay in the tree: Electron posix_spawns it during init even with the reporter disabled, and a stub or a missing file blocks GPU and renderer startup. The flags keep the handler from staying resident.
 - `--disk-cache-size=10485760`
 
 It does **not** pass `--single-process` or `--renderer-process-limit=1` (those break Computer view). GPU stays on unless `GROKBOT_DISABLE_GPU=1`.
