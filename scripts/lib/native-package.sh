@@ -45,7 +45,9 @@ grokbot_ensure_tarball() {
   tarball="${dist_dir}/Grok_Bot_${ver}_linux_x64.tar.gz"
   if [[ ! -f "$tarball" ]]; then
     echo "tarball missing; running port.sh ${ver} ${build_id}" >&2
-    bash "${GROKBOT_REPO_ROOT}/scripts/port.sh" "$ver" "$build_id"
+    # port.sh prints the tarball path on stdout; discard it so this function
+    # emits exactly one path (its own trailing printf) to the caller.
+    bash "${GROKBOT_REPO_ROOT}/scripts/port.sh" "$ver" "$build_id" >/dev/null
   fi
   if [[ ! -f "$tarball" ]]; then
     echo "error: tarball missing: ${tarball}" >&2
