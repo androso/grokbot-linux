@@ -1,0 +1,652 @@
+#!/usr/bin/env bash
+# Drive an isolated grok-bot-linux instance and grokbot-update-manager.
+set -euo pipefail
+unset CDPATH
+
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+SKILL_DIR="$(cd "${HERE}/.." && pwd)"
+REPO="$(cd "${SKILL_DIR}/../../.." && pwd)"
+CDP_PY="${HERE}/cdp.py"
+
+VERIFY_ROOT="${GROKBOT_VERIFY_ROOT:-${REPO}/.work/verify-grokbot-linux}"
+EVIDENCE_DIR="${GROKBOT_VERIFY_EVIDENCE:-${VERIFY_ROOT}/evidence}"
+PROFILE_DIR="${GROKBOT_VERIFY_PROFILE:-${VERIFY_ROOT}/profile}"
+LAUNCHER="${GROKBOT_LAUNCHER:-grok-bot-linux}"
+APP_BIN="${GROKBOT_APP_BIN:-/usr/share/grok-bot-linux/grok-bot.bin}"
+LIVE_USER_DATA="${GROKBOT_LIVE_USER_DATA:-${XDG_CONFIG_HOME:-$HOME/.config}/Grok Bot}"
+BLOCKED_UPDATER=(
+  install-ready
+  rollback
+  daemon
+  install-package
+  install-rpm
+  install-rollback-package
+  install-rollback-rpm
+)
+
+usage() {
+  cat <<'EOF'
+usage: control-grokbot <command> [args]
+
+commands:
+  launch [--fresh]       Start Grok Bot with the persistent verify profile
+  doctor [--json]        Read-only health check of this run
+  stop                   Kill the PIDs this run started
+  cleanup                stop, delete run logs; keep profile and evidence
+  reset-profile          Delete the persistent profile (app must be stopped)
+  browser snapshot [--aria] [--path FILE]
+  browser screenshot --path FILE
+  browser click --role ROLE --name NAME
+  browser info
+  browser wait-text --text NEEDLE [--timeout SECONDS]
+  browser wait-ready [--timeout SECONDS]
+  cmdline                Print the isolated main-process argv
+  cli -- CMD [args...]   Isolated grokbot-update-manager (or other CLI)
+  evidence-dir           Print the evidence directory path
+EOF
+}
+
+die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
+}
+
+mkdirs() {
+  mkdir -p "$VERIFY_ROOT" "$EVIDENCE_DIR" "$PROFILE_DIR"
+}
+
+current_id() {
+  if [[ -n "${GROKBOT_VERIFY_RUN_ID:-}" ]]; then
+    printf '%s\n' "$GROKBOT_VERIFY_RUN_ID"
+    return
+  fi
+  if [[ -f "${VERIFY_ROOT}/CURRENT" ]]; then
+    tr -d '[:space:]' <"${VERIFY_ROOT}/CURRENT"
+    return
+  fi
+  return 1
+}
+
+run_dir() {
+  local id
+  id="$(current_id)" || die "no active run (launch first)"
+  printf '%s\n' "${VERIFY_ROOT}/run-${id}"
+}
+
+updater_home() {
+  local dir
+  if id="$(current_id 2>/dev/null)"; then
+    dir="${VERIFY_ROOT}/run-${id}/updater"
+  else
+    dir="${VERIFY_ROOT}/updater-idle"
+  fi
+  mkdir -p "${dir}/state" "${dir}/cache" "${dir}/config"
+  printf '%s\n' "$dir"
+}
+
+read_meta() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+key = sys.argv[2]
+if not path.exists():
+    raise SystemExit(1)
+data = json.loads(path.read_text(encoding="utf-8"))
+value = data.get(key)
+if value is None:
+    raise SystemExit(1)
+if isinstance(value, bool):
+    print("true" if value else "false")
+else:
+    print(value)
+PY
+}
+
+find_free_port() {
+  python3 - <<'PY'
+import socket
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+s.close()
+PY
+}
+
+proc_cmdline() {
+  local pid="$1"
+  tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null || true
+}
+
+list_descendants() {
+  local pid="$1" child
+  printf '%s\n' "$pid"
+  for child in $(ps -o pid= --ppid "$pid" 2>/dev/null || true); do
+    child="${child// /}"
+    [[ -n "$child" ]] || continue
+    list_descendants "$child"
+  done
+}
+
+foreign_instances() {
+  local ours="${1:-}"
+  local our_pid="${2:-}"
+  python3 - "$APP_BIN" "$ours" "$LIVE_USER_DATA" "$our_pid" <<'PY'
+import sys
+from pathlib import Path
+
+app_bin = sys.argv[1]
+ours = sys.argv[2]
+live = sys.argv[3]
+our_pid = sys.argv[4]
+
+def children(pid: str):
+    out = []
+    for pid_dir in Path("/proc").iterdir():
+        if not pid_dir.name.isdigit():
+            continue
+        try:
+            for line in (pid_dir / "status").read_text().splitlines():
+                if line.startswith("PPid:"):
+                    if line.split()[1] == pid:
+                        out.append(pid_dir.name)
+                    break
+        except Exception:
+            continue
+    return out
+
+def tree(pid: str):
+    seen = set()
+    stack = [pid] if pid else []
+    while stack:
+        cur = stack.pop()
+        if not cur or cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(children(cur))
+    return seen
+
+ours_tree = tree(our_pid) if our_pid else set()
+found = []
+for pid_dir in Path("/proc").iterdir():
+    if not pid_dir.name.isdigit():
+        continue
+    if pid_dir.name in ours_tree:
+        continue
+    try:
+        exe = (pid_dir / "exe").resolve()
+    except Exception:
+        continue
+    if str(exe) != app_bin:
+        continue
+    try:
+        cmdline = (pid_dir / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+    except Exception:
+        continue
+    if "--type=" in cmdline:
+        continue
+    if ours and f"--user-data-dir={ours}" in cmdline:
+        continue
+    found.append(pid_dir.name)
+print(" ".join(found))
+PY
+}
+
+cdp_ready() {
+  local port="$1"
+  python3 - "$port" <<'PY'
+import json, sys, urllib.request
+port = sys.argv[1]
+url = f"http://127.0.0.1:{port}/json/version"
+try:
+    data = json.load(urllib.request.urlopen(url, timeout=1.5))
+except Exception:
+    raise SystemExit(1)
+ua = data.get("User-Agent") or ""
+if "GrokBot/" not in ua:
+    raise SystemExit(1)
+print(ua)
+PY
+}
+
+profile_in_use() {
+  python3 - "$APP_BIN" "$PROFILE_DIR" <<'PY'
+import sys
+from pathlib import Path
+app_bin, profile = sys.argv[1], sys.argv[2]
+needle = f"--user-data-dir={profile}"
+for pid_dir in Path("/proc").iterdir():
+    if not pid_dir.name.isdigit():
+        continue
+    try:
+        exe = (pid_dir / "exe").resolve()
+    except Exception:
+        continue
+    if str(exe) != app_bin:
+        continue
+    try:
+        cmdline = (pid_dir / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+    except Exception:
+        continue
+    if needle in cmdline:
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
+cmd_reset_profile() {
+  if [[ -f "${VERIFY_ROOT}/CURRENT" ]]; then
+    local existing old_pid existing_dir
+    existing="$(tr -d '[:space:]' <"${VERIFY_ROOT}/CURRENT")"
+    existing_dir="${VERIFY_ROOT}/run-${existing}"
+    if [[ -f "${existing_dir}/main.pid" ]]; then
+      old_pid="$(tr -d '[:space:]' <"${existing_dir}/main.pid")"
+      if [[ -n "$old_pid" && -d "/proc/${old_pid}" ]]; then
+        die "stop the verification window first (cleanup), then reset-profile"
+      fi
+    fi
+  fi
+  if profile_in_use; then
+    die "a process still has --user-data-dir=${PROFILE_DIR}"
+  fi
+  rm -rf "$PROFILE_DIR"
+  mkdir -p "$PROFILE_DIR"
+  printf 'reset profile %s\n' "$PROFILE_DIR"
+}
+
+cmd_launch() {
+  local fresh=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --fresh) fresh=1 ;;
+      *) die "unknown launch arg: $1" ;;
+    esac
+    shift
+  done
+
+  mkdirs
+  need_cmd python3
+  need_cmd "$LAUNCHER"
+  python3 -c "import websocket" 2>/dev/null || die "python3 module websocket-client is missing"
+  if [[ -f "${VERIFY_ROOT}/CURRENT" ]]; then
+    local existing
+    existing="$(tr -d '[:space:]' <"${VERIFY_ROOT}/CURRENT")"
+    local existing_dir="${VERIFY_ROOT}/run-${existing}"
+    if [[ -f "${existing_dir}/main.pid" ]]; then
+      local old_pid
+      old_pid="$(tr -d '[:space:]' <"${existing_dir}/main.pid")"
+      if [[ -n "$old_pid" && -d "/proc/${old_pid}" ]]; then
+        die "a verification run is already active (${existing}, pid ${old_pid}). cleanup first"
+      fi
+    fi
+  fi
+
+  if [[ "$PROFILE_DIR" == "$LIVE_USER_DATA" ]]; then
+    die "refusing to use the live profile ${LIVE_USER_DATA}"
+  fi
+  if [[ "$fresh" == 1 ]]; then
+    cmd_reset_profile
+  fi
+  mkdir -p "$PROFILE_DIR"
+
+  local run_id
+  run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  local dir="${VERIFY_ROOT}/run-${run_id}"
+  local user_data="$PROFILE_DIR"
+  mkdir -p "${dir}/updater/state" "${dir}/updater/cache" "${dir}/updater/config"
+  printf '%s\n' "$run_id" >"${VERIFY_ROOT}/CURRENT"
+
+  local port
+  port="$(find_free_port)"
+  local log="${dir}/stderr.log"
+
+  # Extra Chromium flags after the launcher's RAM flags. Isolated profile only.
+  "$LAUNCHER" \
+    --user-data-dir="$user_data" \
+    --remote-debugging-port="$port" \
+    --remote-debugging-address=127.0.0.1 \
+    --remote-allow-origins='*' \
+    >"${dir}/stdout.log" 2>"$log" &
+  local main_pid=$!
+  printf '%s\n' "$main_pid" >"${dir}/main.pid"
+  printf '%s\n' "$port" >"${dir}/port"
+
+  local i ua=""
+  for i in $(seq 1 40); do
+    if ! kill -0 "$main_pid" 2>/dev/null; then
+      die "launcher exited during startup. see ${log}"
+    fi
+    if ua="$(cdp_ready "$port" 2>/dev/null)"; then
+      break
+    fi
+    ua=""
+    sleep 0.25
+  done
+  [[ -n "$ua" ]] || die "CDP did not become ready on 127.0.0.1:${port}. see ${log}"
+
+  sleep 0.4
+  list_descendants "$main_pid" | awk 'NF' | sort -u >"${dir}/pids"
+  python3 - "$dir" "$main_pid" "$port" "$user_data" "$ua" "$APP_BIN" <<'PY'
+import json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+meta = {
+    "main_pid": int(sys.argv[2]),
+    "port": int(sys.argv[3]),
+    "user_data": sys.argv[4],
+    "user_agent": sys.argv[5],
+    "app_bin": sys.argv[6],
+}
+(d / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+PY
+
+  python3 - "$CDP_PY" "$port" <<'PY' || die "Grok Bot UI did not appear"
+import subprocess, sys
+cdp, port = sys.argv[1], sys.argv[2]
+r = subprocess.run(
+    [sys.executable, cdp, "--port", port, "wait-ready", "--timeout", "20"],
+    check=False,
+)
+raise SystemExit(r.returncode)
+PY
+  if [[ "$fresh" == 1 ]]; then
+    python3 "$CDP_PY" --port "$port" wait-text --text "Sign in" --timeout 20 \
+      || die "fresh profile did not show Sign in"
+  fi
+
+  printf 'launched run=%s pid=%s port=%s user-data=%s\n' "$run_id" "$main_pid" "$port" "$user_data"
+}
+
+doctor_data() {
+  local dir id port pid user_data ua="" foreign="" installed_ver="" installed_build=""
+  id="$(current_id)" || die "no active run"
+  dir="${VERIFY_ROOT}/run-${id}"
+  [[ -d "$dir" ]] || die "run directory missing: ${dir}"
+  pid="$(tr -d '[:space:]' <"${dir}/main.pid")"
+  port="$(tr -d '[:space:]' <"${dir}/port")"
+  user_data="$(read_meta "${dir}/meta.json" user_data 2>/dev/null || printf '%s\n' "$PROFILE_DIR")"
+
+  local alive=false
+  if [[ -n "$pid" && -d "/proc/${pid}" ]]; then
+    alive=true
+  fi
+  local cdp=false
+  if ua="$(cdp_ready "$port" 2>/dev/null)"; then
+    cdp=true
+  fi
+  foreign="$(foreign_instances "$user_data" "$pid")"
+  if command -v rpm >/dev/null 2>&1 && rpm -q grokbot-linux >/dev/null 2>&1; then
+    installed_ver="$(rpm -q --qf '%{VERSION}\n' grokbot-linux)"
+  elif [[ -f /usr/share/grok-bot-linux/VERSION ]]; then
+    installed_ver="$(tr -d '[:space:]' </usr/share/grok-bot-linux/VERSION)"
+  fi
+  if [[ -f /usr/share/grok-bot-linux/BUILD_ID ]]; then
+    installed_build="$(tr -d '[:space:]' </usr/share/grok-bot-linux/BUILD_ID)"
+  fi
+  local cmdline=""
+  if [[ "$alive" == true ]]; then
+    cmdline="$(proc_cmdline "$pid")"
+  fi
+  local ours=false
+  if [[ "$cmdline" == *"--user-data-dir=${user_data}"* ]]; then
+    ours=true
+  fi
+  local live_profile=false
+  if [[ "$user_data" == "$LIVE_USER_DATA" ]] || [[ "$cmdline" == *"--user-data-dir=${LIVE_USER_DATA}"* ]]; then
+    live_profile=true
+  fi
+  local flags_ok=false
+  if [[ "$cmdline" == *"--no-sandbox"* && "$cmdline" == *"--renderer-process-limit=3"* ]]; then
+    flags_ok=true
+  fi
+  python3 - "$id" "$dir" "$pid" "$port" "$user_data" "$alive" "$cdp" "$ua" "$foreign" \
+    "$installed_ver" "$installed_build" "$ours" "$live_profile" "$flags_ok" "$cmdline" "$APP_BIN" "$LIVE_USER_DATA" "$EVIDENCE_DIR" "$PROFILE_DIR" <<'PY'
+import json, sys
+keys = [
+    "run_id","run_dir","main_pid","port","user_data","alive","cdp","user_agent",
+    "foreign_pids","installed_version","installed_build_id","owns_user_data",
+    "uses_live_profile","launcher_flags_ok","cmdline","app_bin","live_user_data",
+    "evidence_dir","persistent_profile",
+]
+vals = sys.argv[1:]
+data = dict(zip(keys, vals))
+data["alive"] = data["alive"] == "true"
+data["cdp"] = data["cdp"] == "true"
+data["owns_user_data"] = data["owns_user_data"] == "true"
+data["uses_live_profile"] = data["uses_live_profile"] == "true"
+data["launcher_flags_ok"] = data["launcher_flags_ok"] == "true"
+data["foreign_pids"] = [p for p in data["foreign_pids"].split() if p]
+data["uses_persistent_profile"] = data["user_data"] == data["persistent_profile"]
+data["ok"] = (
+    data["alive"]
+    and data["cdp"]
+    and data["owns_user_data"]
+    and not data["uses_live_profile"]
+    and data["uses_persistent_profile"]
+    and data["launcher_flags_ok"]
+    and "GrokBot/" in (data["user_agent"] or "")
+)
+json.dump(data, sys.stdout, indent=2)
+sys.stdout.write("\n")
+if not data["ok"]:
+    raise SystemExit(1)
+PY
+}
+
+cmd_doctor() {
+  local json=0
+  if [[ "${1:-}" == "--json" ]]; then
+    json=1
+  fi
+  if [[ "$json" == 1 ]]; then
+    doctor_data
+    return
+  fi
+  doctor_data
+}
+
+cmd_stop() {
+  local dir pid
+  dir="$(run_dir)"
+  pid=""
+  if [[ -f "${dir}/main.pid" ]]; then
+    pid="$(tr -d '[:space:]' <"${dir}/main.pid")"
+  fi
+  if [[ -n "$pid" && -d "/proc/${pid}" ]]; then
+    list_descendants "$pid" | awk 'NF' | sort -u >"${dir}/pids"
+  fi
+  if [[ -f "${dir}/pids" ]]; then
+    local p
+    while read -r p; do
+      [[ -n "$p" ]] || continue
+      [[ "$p" == "$$" || "$p" == "$PPID" ]] && continue
+      if [[ -d "/proc/${p}" ]]; then
+        kill "$p" 2>/dev/null || true
+      fi
+    done <"${dir}/pids"
+  fi
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    local leftover=0
+    if [[ -f "${dir}/pids" ]]; then
+      local p
+      while read -r p; do
+        [[ -n "$p" && -d "/proc/${p}" ]] && leftover=1
+      done <"${dir}/pids"
+    fi
+    [[ "$leftover" == 0 ]] && break
+    sleep 0.2
+  done
+  if [[ -f "${dir}/pids" ]]; then
+    local p
+    while read -r p; do
+      [[ -n "$p" ]] || continue
+      [[ "$p" == "$$" || "$p" == "$PPID" ]] && continue
+      if [[ -d "/proc/${p}" ]]; then
+        kill -9 "$p" 2>/dev/null || true
+      fi
+    done <"${dir}/pids"
+  fi
+  printf 'stopped %s\n' "$(basename "$dir")"
+}
+
+cmd_cleanup() {
+  local dir id
+  if id="$(current_id 2>/dev/null)"; then
+    dir="${VERIFY_ROOT}/run-${id}"
+    if [[ -d "$dir" ]]; then
+      cmd_stop || true
+      rm -rf "$dir"
+    fi
+    rm -f "${VERIFY_ROOT}/CURRENT"
+  fi
+  printf 'cleanup done (profile %s, evidence at %s)\n' "$PROFILE_DIR" "$EVIDENCE_DIR"
+}
+
+browser() {
+  local dir port cmd
+  dir="$(run_dir)"
+  port="$(tr -d '[:space:]' <"${dir}/port")"
+  [[ -n "$port" ]] || die "missing CDP port"
+  cmd="${1:-}"
+  shift || true
+  case "$cmd" in
+    snapshot)
+      local path="" aria=0
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --aria) aria=1 ;;
+          --path) path="${2:-}"; shift ;;
+          *) die "unknown snapshot arg: $1" ;;
+        esac
+        shift || true
+      done
+      if [[ "$aria" != 1 ]]; then
+        die "snapshot requires --aria"
+      fi
+      if [[ -n "$path" ]]; then
+        python3 "$CDP_PY" --port "$port" snapshot --path "$path"
+      else
+        python3 "$CDP_PY" --port "$port" snapshot
+      fi
+      ;;
+    screenshot)
+      local path=""
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --path) path="${2:-}"; shift ;;
+          *) die "unknown screenshot arg: $1" ;;
+        esac
+        shift || true
+      done
+      [[ -n "$path" ]] || die "screenshot requires --path"
+      python3 "$CDP_PY" --port "$port" screenshot --path "$path"
+      ;;
+    click)
+      local role="button" name=""
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --role) role="${2:-}"; shift ;;
+          --name) name="${2:-}"; shift ;;
+          *) die "unknown click arg: $1" ;;
+        esac
+        shift || true
+      done
+      [[ -n "$name" ]] || die "click requires --name"
+      if [[ "$(foreign_instances "$(read_meta "${dir}/meta.json" user_data)" "$(read_meta "${dir}/meta.json" main_pid)")" != "" && "$name" == "Sign in" ]]; then
+        die "refusing Sign in click while another grok-bot.bin is running (sand:// can hit the live window)"
+      fi
+      python3 "$CDP_PY" --port "$port" click --role "$role" --name "$name"
+      ;;
+    info)
+      python3 "$CDP_PY" --port "$port" info
+      ;;
+    wait-text)
+      local text="" timeout="30"
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --text) text="${2:-}"; shift ;;
+          --timeout) timeout="${2:-}"; shift ;;
+          *) die "unknown wait-text arg: $1" ;;
+        esac
+        shift || true
+      done
+      [[ -n "$text" ]] || die "wait-text requires --text"
+      python3 "$CDP_PY" --port "$port" wait-text --text "$text" --timeout "$timeout"
+      ;;
+    wait-ready)
+      local timeout="30"
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --timeout) timeout="${2:-}"; shift ;;
+          *) die "unknown wait-ready arg: $1" ;;
+        esac
+        shift || true
+      done
+      python3 "$CDP_PY" --port "$port" wait-ready --timeout "$timeout"
+      ;;
+    *)
+      die "unknown browser command: ${cmd}"
+      ;;
+  esac
+}
+
+cmd_cmdline() {
+  local dir pid
+  dir="$(run_dir)"
+  pid="$(tr -d '[:space:]' <"${dir}/main.pid")"
+  proc_cmdline "$pid"
+  printf '\n'
+}
+
+cmd_cli() {
+  if [[ "${1:-}" == "--" ]]; then
+    shift
+  fi
+  [[ $# -gt 0 ]] || die "cli requires a command"
+  local blocked b
+  for b in "${BLOCKED_UPDATER[@]}"; do
+    if [[ " $* " == *" ${b} "* ]]; then
+      die "refusing ${b}: it can install packages or race the live updater"
+    fi
+  done
+  local home
+  home="$(updater_home)"
+  export GROKBOT_STATE_DIR="${home}/state"
+  export GROKBOT_CACHE_DIR="${home}/cache"
+  export GROKBOT_CONFIG_DIR="${home}/config"
+  "$@"
+}
+
+main() {
+  local cmd="${1:-}"
+  shift || true
+  case "$cmd" in
+    -h | --help | help | "")
+      usage
+      [[ -n "$cmd" ]]
+      ;;
+    launch) cmd_launch "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    stop) cmd_stop ;;
+    cleanup) cmd_cleanup ;;
+    reset-profile) cmd_reset_profile ;;
+    browser) browser "$@" ;;
+    cmdline) cmd_cmdline ;;
+    cli) cmd_cli "$@" ;;
+    evidence-dir)
+      mkdirs
+      printf '%s\n' "$EVIDENCE_DIR"
+      ;;
+    *)
+      usage >&2
+      die "unknown command: ${cmd}"
+      ;;
+  esac
+}
+
+main "$@"
