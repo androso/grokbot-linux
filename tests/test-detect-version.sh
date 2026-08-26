@@ -23,6 +23,7 @@ while IFS= read -r -d '' script; do
 done < <(find scripts tests packaging -name '*.sh' -type f -print0)
 check "py_compile feed.py" python3 -m py_compile scripts/lib/feed.py
 check "py_compile update_state.py" python3 -m py_compile scripts/lib/update_state.py
+check "py_compile asar.py" python3 -m py_compile scripts/lib/asar.py
 check "js-flags are space-separated" grep -q -- '--js-flags="--optimize-for-size --max-old-space-size=384 --max-semi-space-size=4"' scripts/launcher.sh
 if grep -q -- '--js-flags=--optimize-for-size,' scripts/launcher.sh; then
   echo "FAIL launcher still uses comma-joined --js-flags" >&2

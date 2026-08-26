@@ -28,7 +28,7 @@ Atomic/ostree hosts (Silverblue, Kinoite, Bazzite) cannot use the native install
 
 ## Uninstall
 
-Close Grok Bot Linux, then remove the native package:
+Quit Grok Bot Linux (File → Quit or Ctrl+Q), then remove the native package:
 
 ```bash
 # Fedora / RHEL

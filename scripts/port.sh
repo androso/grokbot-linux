@@ -248,6 +248,8 @@ copy_icon() {
 }
 copy_icon
 
+bash "${REPO_ROOT}/scripts/lib/inject-presence.sh" "$STAGE"
+
 DIST_DIR="${GROKBOT_DIST_DIR:-${REPO_ROOT}/dist}"
 mkdir -p "$DIST_DIR"
 TARBALL="${DIST_DIR}/${STAGE_NAME}.tar.gz"

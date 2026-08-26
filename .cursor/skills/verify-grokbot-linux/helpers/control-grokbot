@@ -42,6 +42,8 @@ commands:
   browser wait-ready [--timeout SECONDS]
   cmdline                Print the isolated main-process argv
   cli -- CMD [args...]   Isolated grokbot-update-manager (or other CLI)
+  background             Click the Close window button (hide, do not quit)
+  presence               JSON: pid, CDP, visibilityState, optional WM window
   evidence-dir           Print the evidence directory path
 EOF
 }
@@ -603,6 +605,94 @@ cmd_cmdline() {
   printf '\n'
 }
 
+wm_presence() {
+  python3 <<'PY'
+import json, shutil, subprocess, sys
+
+def wmctrl():
+    exe = shutil.which("wmctrl")
+    if not exe:
+        return None
+    try:
+        out = subprocess.check_output([exe, "-lx"], text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        return None
+    mapped = False
+    for line in out.splitlines():
+        lower = line.lower()
+        if "grok bot" in lower or "grok-bot" in lower:
+            mapped = True
+            break
+    return {"wm_checker": "wmctrl", "wm_window": mapped}
+
+def gdbus_windows():
+    exe = shutil.which("gdbus")
+    if not exe:
+        return None
+    try:
+        out = subprocess.check_output(
+            [
+                exe, "call", "--session",
+                "--dest", "org.gnome.Shell.Introspect",
+                "--object-path", "/org/gnome/Shell/Introspect",
+                "--method", "org.gnome.Shell.Introspect.GetWindows",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+    except Exception:
+        return None
+    return {"wm_checker": "gdbus", "wm_window": "Grok Bot" in out}
+
+info = wmctrl() or gdbus_windows() or {"wm_checker": None, "wm_window": None}
+json.dump(info, sys.stdout)
+PY
+}
+
+cmd_background() {
+  browser click --role button --name "Close window"
+}
+
+cmd_presence() {
+  local pid="" port="" alive=false cdp=false vis=""
+  local dir id
+  if id="$(current_id 2>/dev/null)"; then
+    dir="${VERIFY_ROOT}/run-${id}"
+    if [[ -f "${dir}/main.pid" ]]; then
+      pid="$(tr -d '[:space:]' <"${dir}/main.pid")"
+    fi
+    if [[ -f "${dir}/port" ]]; then
+      port="$(tr -d '[:space:]' <"${dir}/port")"
+    fi
+  fi
+  if [[ -n "$pid" && -d "/proc/${pid}" ]]; then
+    alive=true
+  fi
+  if [[ -n "$port" ]] && cdp_ready "$port" >/dev/null 2>&1; then
+    cdp=true
+    vis="$(python3 "$CDP_PY" --port "$port" eval --js "document.visibilityState" 2>/dev/null || true)"
+  fi
+  python3 - "$alive" "$cdp" "$vis" "$(wm_presence)" "$pid" "$port" <<'PY'
+import json, sys
+alive, cdp, vis_raw, wm_raw, pid, port = sys.argv[1:7]
+data = json.loads(wm_raw)
+data["alive"] = alive == "true"
+data["cdp"] = cdp == "true"
+data["pid"] = int(pid) if pid.isdigit() else None
+data["port"] = int(port) if port.isdigit() else None
+visibility = None
+if vis_raw.strip():
+    try:
+        visibility = json.loads(vis_raw)
+    except json.JSONDecodeError:
+        visibility = vis_raw.strip().strip('"')
+data["visibilityState"] = visibility
+json.dump(data, sys.stdout, indent=2)
+sys.stdout.write("\n")
+PY
+}
+
 cmd_cli() {
   if [[ "${1:-}" == "--" ]]; then
     shift
@@ -638,6 +728,8 @@ main() {
     browser) browser "$@" ;;
     cmdline) cmd_cmdline ;;
     cli) cmd_cli "$@" ;;
+    background) cmd_background ;;
+    presence) cmd_presence ;;
     evidence-dir)
       mkdirs
       printf '%s\n' "$EVIDENCE_DIR"

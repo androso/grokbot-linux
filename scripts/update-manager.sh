@@ -463,7 +463,7 @@ cmd_install_ready_locked() {
   }
   if app_is_running; then
     printf '{"status":"waiting_for_app_exit","waiting_for_app_exit_auto_install":true,"error_message":null}\n' | state_merge >/dev/null
-    notify "Grok Bot update ready" "Close Grok Bot to install the update."
+    notify "Grok Bot update ready" "Quit Grok Bot (File → Quit or Ctrl+Q) to install the update."
     log "waiting for Grok Bot to exit"
     return 0
   fi

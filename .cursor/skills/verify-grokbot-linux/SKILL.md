@@ -61,6 +61,8 @@ Browser actions go through CDP on the isolated instance:
 
 ```bash
 "$CTRL" browser info
+"$CTRL" background
+"$CTRL" presence
 "$CTRL" browser wait-text --text "Sign in"
 "$CTRL" browser wait-ready
 "$CTRL" browser snapshot --aria --path FILE

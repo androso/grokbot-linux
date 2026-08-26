@@ -31,6 +31,8 @@ help:
 test:
 	bash tests/test-detect-version.sh
 	bash tests/test-update-manager.sh
+	node --test tests/test-presence-state.js
+	bash tests/test-inject-presence.sh
 
 detect:
 	bash scripts/detect-version.sh
@@ -69,7 +71,7 @@ install:
 	[ -n "$$artifact" ]; \
 	if [ -x /usr/share/grok-bot-linux/grok-bot.bin ] || [ -x /usr/share/grok-bot/grok-bot.bin ]; then \
 	  if bash -c 'for p in /proc/[0-9]*; do e=$$(readlink "$$p/exe" 2>/dev/null || true); [ "$$e" = /usr/share/grok-bot-linux/grok-bot.bin ] || [ "$$e" = /usr/share/grok-bot/grok-bot.bin ] && exit 0; done; exit 1'; then \
-	    echo 'error: close Grok Bot Linux before installing the package' >&2; \
+	    echo 'error: quit Grok Bot Linux (File → Quit or Ctrl+Q) before installing the package' >&2; \
 	    exit 1; \
 	  fi; \
 	fi; \

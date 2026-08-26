@@ -32,7 +32,8 @@ check "makefile builds deb" grep -q 'bash scripts/deb.sh' Makefile
 check "makefile builds pkg" grep -q 'bash scripts/pkg.sh' Makefile
 check "makefile dispatches deb" grep -q 'deb) $(MAKE) deb' Makefile
 check "makefile dispatches pacman" grep -q 'pacman) $(MAKE) pkg' Makefile
-check "spec Release 3" grep -q '^Release:[[:space:]]*3' packaging/grokbot-linux.spec
+check "native release default 4" grep -q 'GROKBOT_NATIVE_RELEASE:-4' scripts/lib/native-package.sh
+check "updater notify says Quit" grep -q 'Quit Grok Bot (File → Quit or Ctrl+Q) to install the update.' scripts/update-manager.sh
 check "updater builds from Cursor feeds" grep -q 'scripts/port.sh' scripts/update-manager.sh
 check "updater builds native format" grep -q 'grokbot_native_build' scripts/update-manager.sh
 check "updater retains package extension" grep -q 'installed.deb' scripts/update-manager.sh

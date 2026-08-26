@@ -9,7 +9,7 @@ if ! command -v detect_package_format >/dev/null 2>&1; then
   source "${_GROKBOT_NATIVE_LIB}/linux-target-detect.sh"
 fi
 
-GROKBOT_NATIVE_RELEASE="${GROKBOT_NATIVE_RELEASE:-3}"
+GROKBOT_NATIVE_RELEASE="${GROKBOT_NATIVE_RELEASE:-4}"
 
 grokbot_native_release() {
   printf '%s\n' "$GROKBOT_NATIVE_RELEASE"
@@ -98,7 +98,8 @@ grokbot_pack_update_builder() {
   local parent staging
   parent="$(mktemp -d "${TMPDIR:-/tmp}/grokbot-builder.XXXXXX")"
   staging="${parent}/update-builder"
-  mkdir -p "${staging}/scripts/lib" "${staging}/packaging/debian" "${staging}/packaging/arch"
+  mkdir -p "${staging}/scripts/lib" "${staging}/packaging/debian" "${staging}/packaging/arch" \
+    "${staging}/presence"
   if [[ -n "$ver" ]]; then
     printf '%s\n' "$ver" >"${staging}/VERSION"
   elif [[ -f "${GROKBOT_REPO_ROOT}/VERSION" ]]; then
@@ -112,6 +113,7 @@ grokbot_pack_update_builder() {
   cp "${GROKBOT_REPO_ROOT}/scripts/"*.sh "${staging}/scripts/"
   cp "${GROKBOT_REPO_ROOT}/scripts/lib/"*.py "${GROKBOT_REPO_ROOT}/scripts/lib/"*.sh \
     "${staging}/scripts/lib/"
+  cp "${GROKBOT_REPO_ROOT}/presence/"*.cjs "${staging}/presence/"
   cp "${GROKBOT_REPO_ROOT}/packaging/grokbot-linux.spec" \
     "${GROKBOT_REPO_ROOT}/packaging/grokbot-update-manager.service" \
     "${GROKBOT_REPO_ROOT}/packaging/grokbot-update-manager-user-service.sh" \

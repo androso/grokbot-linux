@@ -8,7 +8,7 @@
 
 Name:           grokbot-linux
 Version:        %{grok_ver}
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Grok Bot desktop agent (unofficial Linux port)
 
 License:        Proprietary
@@ -267,6 +267,9 @@ fi
 %endif
 
 %changelog
+* Wed Aug 26 2026 grokbot-linux <noreply@localhost> - 0.24.0-4
+- Close the titlebar X into the background; Quit from File or Ctrl+Q still exits.
+
 * Tue Aug 25 2026 grokbot-linux <noreply@localhost> - 0.24.0-3
 - Rename launcher, desktop entry, and payload dir to grok-bot-linux.
 

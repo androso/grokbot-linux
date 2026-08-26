@@ -47,3 +47,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Sign in](./sign-in.md) covers the landing button, browser handoff, and completing login into the persistent verify profile.
 - [Update manager](./update-manager.md) covers status, diagnose, and a feed check that must not install.
 - [Desktop integration](./desktop-integration.md) covers the menu entry, `sand://` handler, and PATH wrappers.
+- [Close to background](./close-to-background.md) covers titlebar Close hiding the window, relaunch showing it, and File → Quit / Ctrl+Q exiting.
