@@ -10,7 +10,7 @@
 # tools rpmbuild and the git checkout need (systemd-rpm-macros for the spec's
 # BuildRequires, git, sudo). Repository-derived state is not built here; Cursor
 # checks the repository out separately.
-FROM fedora:41
+FROM fedora:44
 
 RUN dnf install -y --setopt=install_weak_deps=False \
       bash \
