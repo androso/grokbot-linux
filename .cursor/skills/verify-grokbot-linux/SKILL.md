@@ -1,256 +1,324 @@
 ---
 name: verify-grokbot-linux
-description: Launch and verify the grokbot-linux update manager CLI. Tests package building, version detection, and update management commands without requiring root privileges or downloading large .deb files. Use when validating changes to the update manager, build scripts, or packaging logic.
+description: Launch and verify the Grok Bot desktop app UI (Electron-based AI agent product). Tests behind-login features like creating agents after bypassing the Cursor/Grok auth screen using a seeded session profile. Use when validating packaging changes don't break core product functionality.
 ---
 
-# Verify grokbot-linux
+# Verify Grok Bot Linux Desktop App
 
-This skill verifies the **grokbot-linux** update manager and build system - a CLI tool that packages Cursor's Grok Bot for Linux distributions (RPM, DEB, Arch). This is NOT the Grok Bot application itself, but rather the packaging and update infrastructure around it.
+This skill verifies the **Grok Bot desktop application** - an Electron-based AI agent product where users create "Bots" (AI teammates) that work on persistent cloud computers. This repo packages the upstream Cursor Grok Bot for Linux.
 
 ## Application Overview
 
-**Surface:** CLI (bash scripts + Python utilities)
-**Primary Interface:** `grokbot-update-manager` command + `make` targets
-**No Authentication:** This is a system tool. Package installation requires OS-level `sudo`/`pkexec`, but all read-only operations and builds in test directories work unprivileged.
+**Surface:** Desktop GUI (Electron app)  
+**Primary Interface:** Graphical UI with login screen, bot creation, chat threads, settings  
+**Authentication:** Requires paid Cursor/Grok subscription (Cursor Ultra, SuperGrok Heavy, or Cursor Teams Premium)  
+**Product:** Users create named "Bots" that sign into apps, run workflows, and complete tasks 24/7 on a shared cloud computer
 
 ## Launch
 
-The update manager and build system are script-based and don't require a daemon for testing. Each verification drive runs commands directly from the repository.
-
 ### Prerequisites
 
-Ensure required tools are present:
+The Grok Bot app must be built and installed before verification:
 
 ```bash
-bash -c 'for cmd in bash python3 curl make tar unzip xz dpkg-deb ar rpmbuild desktop-file-validate git; do command -v "$cmd" >/dev/null || { echo "missing: $cmd"; exit 1; }; done; echo "toolchain ready"'
+# Build and install from this repo
+make bootstrap-native  # First time: install tools + build + install
+# OR
+make install-native    # If tools already present
+
+# Verify installation
+which grok-bot-linux   # Should return /usr/bin/grok-bot-linux
+test -x /usr/share/grok-bot-linux/grok-bot.bin && echo "Binary installed"
 ```
 
-### Test Environment Setup
+### Session Profile Locations (Electron Standard)
 
-Use environment variables to isolate state from the real system:
+The app stores authentication in an Electron user data directory. Typical locations:
 
 ```bash
-export VERIFICATION_RUN_ID="verify-$(date +%s)"
-export GROKBOT_TEST_DIR="/tmp/grokbot-verify-${VERIFICATION_RUN_ID}"
-export GROKBOT_STATE_DIR="${GROKBOT_TEST_DIR}/state"
-export GROKBOT_CACHE_DIR="${GROKBOT_TEST_DIR}/cache"
-export GROKBOT_CONFIG_DIR="${GROKBOT_TEST_DIR}/config"
-export GROKBOT_APP_BIN="${GROKBOT_TEST_DIR}/fake-app-bin"
-export GROKBOT_DIST_DIR="${GROKBOT_TEST_DIR}/dist"
+# Most likely (package.json name is "sand")
+~/.config/sand/
 
-mkdir -p "$GROKBOT_STATE_DIR" "$GROKBOT_CACHE_DIR" "$GROKBOT_CONFIG_DIR" "$GROKBOT_DIST_DIR"
-touch "$GROKBOT_APP_BIN"
-chmod +x "$GROKBOT_APP_BIN"
+# Or possibly
+~/.config/grok-bot/
+~/.config/grok-bot-linux/
 ```
 
-This setup:
-- Creates isolated directories for state, cache, and config
-- Avoids interfering with any installed grokbot-linux instance
-- Prevents actual package installation (which requires root)
-- Allows all commands to run unprivileged
+The session profile contains:
+- IndexedDB or Local Storage with auth tokens
+- Cookies for cursor.com / x.ai domains  
+- User preferences and cached data
+- Logged-in account info
+
+### Auth Bypass Strategy: Seeded Session Reuse
+
+**Problem:** Fresh app launch shows Cursor/Grok login screen. Behind-login features (create agent, view bots, etc.) cannot be tested without a valid paid session.
+
+**Solution:** One-time manual login, then reuse the persisted profile directory.
+
+#### Initial Session Seed (One-Time, Human Required)
+
+1. **Human with paid account logs in once:**
+   ```bash
+   # Launch app normally
+   grok-bot-linux
+   
+   # Human clicks through login:
+   # - Enter Cursor/Grok email
+   # - Complete auth (OAuth, password, 2FA if enabled)
+   # - Wait for home screen / bot list to appear
+   # - Close app
+   ```
+
+2. **Locate and back up the session profile:**
+   ```bash
+   # Find the profile directory
+   find ~/.config -name "sand" -o -name "grok-bot*" -type d
+   
+   # Example: ~/.config/sand/
+   # Back up the authenticated profile
+   tar -czf /opt/cursor/grokbot-seeded-session.tar.gz -C ~/.config sand/
+   
+   # Or copy to shared location
+   cp -a ~/.config/sand /opt/cursor/grokbot-session-template/
+   ```
+
+3. **Verify the session is authenticated:**
+   ```bash
+   # Launch app with existing profile
+   grok-bot-linux
+   
+   # Check: Does it open directly to the home/bot list screen?
+   # Or does it show the login form again?
+   # A valid session should skip login and show authenticated UI
+   ```
+
+#### Verification Runs (Reuse Seeded Session)
+
+Before each verification drive, restore the seeded session:
+
+```bash
+# Restore backed-up session
+rm -rf ~/.config/sand
+tar -xzf /opt/cursor/grokbot-seeded-session.tar.gz -C ~/.config/
+
+# Or copy from template
+rm -rf ~/.config/sand
+cp -a /opt/cursor/grokbot-session-template/ ~/.config/sand
+
+# Launch app - should now skip login
+grok-bot-linux
+```
+
+**Important:** 
+- Never commit session files to git (contains auth tokens)
+- Session may expire after 30-90 days depending on token lifetime
+- If Doctor detects expired session, re-seed using the manual login flow
+
+### Launch the App
+
+```bash
+# In a tmux session (app is long-running GUI)
+SESSION_NAME="grokbot-verify"
+tmux -f /exec-daemon/tmux.portal.conf has-session -t "=$SESSION_NAME" 2>/dev/null || \
+  tmux -f /exec-daemon/tmux.portal.conf new-session -d -s "$SESSION_NAME" -c "$PWD" -- "${SHELL:-zsh}" -l
+
+# Launch the app
+tmux -f /exec-daemon/tmux.portal.conf send-keys -t "$SESSION_NAME:0.0" 'grok-bot-linux' C-m
+```
 
 ### Readiness Signal
 
-The update manager is ready when:
-1. Required tools are installed (checked above)
-2. Test directories exist
-3. Scripts are executable
-
-Verify readiness:
-
-```bash
-bash scripts/update-manager.sh --help | head -n1 | grep -q "usage: grokbot-update-manager"
-echo $?  # Should print 0
-```
-
-### Auth Bypass Strategy
-
-**No application login exists.** This is a CLI tool for package management. The only "auth" is OS-level privilege escalation for package installation.
-
-**Bypass approach:**
-- Use isolated test directories (via env vars) so privileged operations are never needed
-- Test read-only commands: `status`, `diagnose`, version detection
-- Test build logic with `GROKBOT_DIST_DIR` override
-- Skip actual package installation (requires root/pkexec)
-- Mock the installed app binary with a fake executable
-
-This lets us verify all core functionality without sudo/pkexec.
+The app is ready when:
+1. Process is running (`pgrep -f grok-bot.bin`)
+2. Window appears on display
+3. UI has loaded (check via `computerUse` subagent screenshot)
+4. If session is valid: bot list / home screen visible
+5. If session expired: login form visible (re-seed required)
 
 ## Doctor
 
-Before driving features, verify the test environment is properly isolated and functional:
+Verify the environment and session state before driving features:
 
 ```bash
-# Check test directories are created and isolated
-test -d "$GROKBOT_STATE_DIR" || { echo "FAIL: state dir missing"; exit 1; }
-test -d "$GROKBOT_CACHE_DIR" || { echo "FAIL: cache dir missing"; exit 1; }
-test -d "$GROKBOT_CONFIG_DIR" || { echo "FAIL: config dir missing"; exit 1; }
+# 1. Check app is installed
+test -x /usr/share/grok-bot-linux/grok-bot.bin || { echo "FAIL: app not installed"; exit 1; }
+echo "✓ Grok Bot binary installed"
 
-# Verify we're not using system directories
-echo "$GROKBOT_STATE_DIR" | grep -q "/tmp/grokbot-verify-" || { echo "FAIL: not using test dir"; exit 1; }
+# 2. Check profile directory exists and has session data
+SESSION_DIR=$(find ~/.config -name "sand" -o -name "grok-bot" -type d | head -1)
+test -d "$SESSION_DIR" || { echo "FAIL: no session profile found"; exit 1; }
+echo "✓ Session profile directory exists: $SESSION_DIR"
 
-# Check fake app binary exists
-test -x "$GROKBOT_APP_BIN" || { echo "FAIL: fake app binary not executable"; exit 1; }
+# Check for session artifacts (IndexedDB, cookies, storage)
+test -d "$SESSION_DIR/IndexedDB" -o -d "$SESSION_DIR/Local Storage" -o -f "$SESSION_DIR/Cookies" || \
+  { echo "WARN: session directory exists but may be empty (no IndexedDB/cookies)"; }
 
-# Verify scripts are present and parseable
-bash -n scripts/update-manager.sh || { echo "FAIL: update-manager.sh has syntax errors"; exit 1; }
-bash -n scripts/detect-version.sh || { echo "FAIL: detect-version.sh has syntax errors"; exit 1; }
+# 3. Check app process is running
+pgrep -f "grok-bot.bin" >/dev/null || { echo "FAIL: app not running"; exit 1; }
+echo "✓ Grok Bot process running (PID: $(pgrep -f grok-bot.bin))"
 
-# Confirm Python utilities are importable
-python3 -m py_compile scripts/lib/update_state.py || { echo "FAIL: update_state.py has errors"; exit 1; }
-python3 -m py_compile scripts/lib/feed.py || { echo "FAIL: feed.py has errors"; exit 1; }
+# 4. Verify authentication state via UI (requires computerUse)
+# Take screenshot and check for:
+# - Login form visible = session expired, re-seed needed
+# - Bot list / home screen visible = authenticated, ready to drive features
 
-echo "✓ Doctor check passed - test environment ready"
+echo "✓ Doctor checks passed - ready for authentication verification"
+echo "  Next: Use computerUse to screenshot and confirm logged-in state"
+```
+
+**Authentication State Check (via `computerUse` subagent):**
+
+```python
+# In computerUse session:
+# 1. Take screenshot
+# 2. Look for login indicators:
+#    - Login form with email input = NOT authenticated
+#    - "Create a Bot" button, bot list, or home screen = authenticated
+# 3. If login form visible, report: "Session expired, re-seed required"
+# 4. If home screen visible, report: "✓ Authenticated, ready to test features"
 ```
 
 ## Drive
 
-### Harness: Shell Commands + Output Capture
+### Harness: `computerUse` Subagent (GUI Automation)
 
-The test harness uses direct bash command execution and output validation. No GUI, no browser, no click automation needed.
+The Grok Bot app is a desktop GUI, so we use the `computerUse` subagent for interaction. The harness:
+- Opens the app (already launched in tmux)
+- Takes screenshots to confirm UI state  
+- Clicks buttons, fills forms, navigates screens
+- Captures evidence of feature functionality
 
-**Stable command patterns:**
+**Stable UI Selectors/Patterns:**
+- "Create a Bot" / "New Bot" button (main action)
+- Bot list / home screen (authenticated landing)
+- Chat thread interface (message a bot)
+- Settings / profile menu
+- "Sign in" / "Log in" button (if session expired)
 
-1. **Status and diagnostic commands:**
-   ```bash
-   bash scripts/update-manager.sh status
-   bash scripts/update-manager.sh status --json
-   bash scripts/update-manager.sh diagnose
-   bash scripts/update-manager.sh diagnose --json
-   ```
+### Example Drive Sequence: Create an Agent
 
-2. **Version detection:**
-   ```bash
-   bash scripts/detect-version.sh
-   ```
+```python
+# Use computerUse subagent to:
 
-3. **Test suite (existing tests):**
-   ```bash
-   bash tests/test-detect-version.sh
-   bash tests/test-update-manager.sh
-   ```
+1. Confirm authenticated state
+   - Screenshot shows bot list or home screen (not login form)
+   - If login form visible: STOP, report "Session expired, re-seed required"
 
-4. **Build system (requires large download, use sparingly):**
-   ```bash
-   # Detect without building
-   bash scripts/detect-version.sh
+2. Click "Create a Bot" or "New Bot" button
+   - May be in top-right, sidebar, or center of home screen
+
+3. Fill bot creation form
+   - Name: "Test Bot" or "Verification Bot"
+   - Optional: description, role, initial instructions
    
-   # Build validation (metadata only, no actual build)
-   make help
-   ```
+4. Click "Create" / "Done" / "Save" button
 
-**Selectors/Commands from Codebase:**
-- `status` - show persisted state
-- `diagnose` - add paths and liveness checks
-- `--json` - machine-readable output
-- `GROKBOT_STATE_DIR`, `GROKBOT_CACHE_DIR` - env var overrides for isolation
+5. Verify bot appears in bot list
+   - Screenshot shows new bot in the list
+   - Or bot detail page opened
 
-### Example Drive Sequence
-
-```bash
-# 1. Query status
-STATUS_OUT=$(bash scripts/update-manager.sh status 2>&1)
-echo "$STATUS_OUT"
-
-# 2. Get diagnostic info (JSON format for validation)
-DIAG_JSON=$(bash scripts/update-manager.sh diagnose --json 2>&1)
-echo "$DIAG_JSON"
-
-# 3. Run existing test suite
-bash tests/test-detect-version.sh
-bash tests/test-update-manager.sh
-
-# 4. Check state file was created
-test -f "${GROKBOT_STATE_DIR}/state.json" && echo "✓ State file created"
+6. Capture evidence
+   - Screenshot of bot list with new bot
+   - Bot detail screen
+   
+7. Clean up (optional)
+   - Delete test bot if UI allows
+   - Or leave it (harmless test artifact)
 ```
+
+**Other Behind-Login Features to Drive:**
+- View bot list
+- Open existing bot thread
+- Send message to a bot
+- Access settings / account info
+- Create a workflow / skill
 
 ## Evidence
 
 ### What to Capture
 
-1. **Command outputs** - stdout/stderr from update-manager commands
-2. **State files** - JSON state in `$GROKBOT_STATE_DIR/state.json`
-3. **Test results** - exit codes and output from test suite
-4. **Directory structure** - verify test artifacts are created in correct locations
+1. **Pre-flight screenshot** - app launched, authenticated state confirmed (bot list visible)
+2. **Feature interaction** - screenshots of each step (click Create Bot, fill form, etc.)
+3. **Success confirmation** - new bot in list, feature working
+4. **Post-feature state** - app still stable after feature use
 
 ### Proof Standards
 
-- **Real user path:** Execute actual commands from the repo (not mocked)
-- **Action + resulting state:** Capture command output AND check state file/directory changes
-- **Side effects:** Verify state.json contains expected fields after status/diagnose
-- **No mocks at boundaries:** Use real scripts, real Python, real bash - only mock the installed package location
+- **Real user path:** Actual GUI interaction via `computerUse`, not mocked
+- **Authentication bypassed:** Start from authenticated state (no clicking through login)
+- **Action + resulting state:** Screenshot button click AND resulting screen
+- **Side effects:** Verify bot appears in list after creation
 
 ### Where Evidence Goes
 
-```
-/opt/cursor/artifacts/grokbot-verify-${VERIFICATION_RUN_ID}/
-  ├── status-output.txt
-  ├── diagnose-output.json
-  ├── test-detect-version.log
-  ├── test-update-manager.log
-  ├── state-snapshot.json
-  └── doctor-check.log
-```
-
-Create artifacts directory:
-
 ```bash
-ARTIFACTS_DIR="/opt/cursor/artifacts/grokbot-verify-${VERIFICATION_RUN_ID}"
+ARTIFACTS_DIR="/opt/cursor/artifacts/grokbot-verify-$(date +%s)"
 mkdir -p "$ARTIFACTS_DIR"
 ```
 
-Save evidence:
+Save screenshots as:
+```
+$ARTIFACTS_DIR/
+  01-app-launched-authenticated.png
+  02-click-create-bot.png
+  03-fill-bot-form.png
+  04-bot-created-in-list.png
+  05-final-state.png
+```
 
+Save logs:
 ```bash
-# Status output
-bash scripts/update-manager.sh status 2>&1 | tee "${ARTIFACTS_DIR}/status-output.txt"
-
-# Diagnose JSON
-bash scripts/update-manager.sh diagnose --json 2>&1 | tee "${ARTIFACTS_DIR}/diagnose-output.json"
-
-# Test results
-bash tests/test-detect-version.sh 2>&1 | tee "${ARTIFACTS_DIR}/test-detect-version.log"
-bash tests/test-update-manager.sh 2>&1 | tee "${ARTIFACTS_DIR}/test-update-manager.log"
-
-# State file snapshot
-if [ -f "${GROKBOT_STATE_DIR}/state.json" ]; then
-  cp "${GROKBOT_STATE_DIR}/state.json" "${ARTIFACTS_DIR}/state-snapshot.json"
-fi
+# Terminal output from app launch
+tmux -f /exec-daemon/tmux.portal.conf capture-pane -t grokbot-verify:0.0 -p > \
+  "$ARTIFACTS_DIR/app-launch-log.txt"
 ```
 
 ## Cleanup
 
-Remove only the test artifacts created during this verification run. NEVER delete the evidence in `/opt/cursor/artifacts/`.
+After verification, leave the app running (do NOT kill it). Evidence must be preserved.
 
 ```bash
-# Only clean up the test directory, NOT the artifacts
-if [ -n "$GROKBOT_TEST_DIR" ] && echo "$GROKBOT_TEST_DIR" | grep -q "^/tmp/grokbot-verify-"; then
-  rm -rf "$GROKBOT_TEST_DIR"
-  echo "✓ Cleaned up test directory: $GROKBOT_TEST_DIR"
-else
-  echo "⚠ Refusing to clean up unexpected directory: $GROKBOT_TEST_DIR"
-fi
+# Do NOT kill the app - it's a long-running product
+# Do NOT delete evidence artifacts
 
-# Unset environment variables
-unset GROKBOT_TEST_DIR GROKBOT_STATE_DIR GROKBOT_CACHE_DIR GROKBOT_CONFIG_DIR
-unset GROKBOT_APP_BIN GROKBOT_DIST_DIR VERIFICATION_RUN_ID
+# If you must stop the app for cleanup:
+# 1. Close it gracefully via UI (File > Quit) or SIGTERM
+pkill -TERM -f grok-bot.bin  # Only if required
+
+# Wait for clean shutdown
+sleep 2
 
 # Verify artifacts still exist
-test -d "/opt/cursor/artifacts" && ls -lh /opt/cursor/artifacts/grokbot-verify-*/
+ls -lh /opt/cursor/artifacts/grokbot-verify-*/
+echo "✓ Evidence preserved"
 ```
+
+**Session Profile:**
+- Keep the seeded session at `/opt/cursor/grokbot-seeded-session.tar.gz` for future runs
+- Do NOT commit it to git
+- Document that it may need refresh if tokens expire
 
 ## Helpers
 
-No additional helper scripts needed - all functionality is in the existing repository scripts.
+No additional helper scripts needed. All interaction via `computerUse` subagent.
 
 ## Notes for Later Agents
 
-1. **Do not download the upstream .deb** unless explicitly testing the port script. The .deb is ~110 MB and takes time. Use the existing test suite which mocks version detection.
+1. **Paid subscription required:** Grok Bot requires Cursor Ultra ($200/mo), SuperGrok Heavy (~$300/mo), or Cursor Teams Premium ($120/seat/mo). Without a valid paid account, you cannot complete the initial session seed.
 
-2. **No package installation testing** without explicit user approval and root access. The skill tests everything up to the `install` step.
+2. **Session seeding is one-time:** After a human with a paid account logs in once and the profile is backed up, verification runs can reuse that session. Sessions typically last 30-90 days before re-auth is required.
 
-3. **Parallel runs:** The `VERIFICATION_RUN_ID` timestamp ensures multiple verification runs don't collide.
+3. **If session expired:** Doctor will detect this (screenshot shows login form instead of bot list). Report to user: "Grok Bot session expired. Re-seed required: human must log in manually, then back up ~/.config/sand/ again."
 
-4. **Test data location:** Existing tests use fixtures and mock data. Don't hit the real Cursor update feeds unless testing live detection with `LIVE_DETECT=1`.
+4. **Cannot test without session:** If the seeded session backup does not exist, mark behind-login features as **BLOCKED - requires paid Grok Bot subscription for initial session seed**. Still ship the skill; a machine with a valid session can run it.
 
-5. **Read the test files first:** `tests/test-update-manager.sh` and `tests/test-detect-version.sh` show the canonical way to test this tool.
+5. **Packaging vs product:** This repo (grokbot-linux) packages the app. Verification tests the PRODUCT (Grok Bot features) to catch regressions from packaging/version changes. If "create agent" breaks after updating to a new upstream version, this skill should catch it.
+
+6. **Update manager is secondary:** The updater CLI (`grokbot-update-manager status`) can still be tested as documented in the CLI features, but the PRIMARY verification target is the desktop app UI and behind-login features.
+
+7. **Clean VM caveat:** On a fresh cloud agent VM without a seeded session and no paid account to seed one, you can:
+   - Test that the app launches
+   - Test that it shows the login form (expected without session)
+   - Document what WOULD be tested if a session existed
+   - Ship the skill for use on machines with access
