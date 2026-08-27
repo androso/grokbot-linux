@@ -1,0 +1,9 @@
+{
+  "name": "grokbot-linux (Fedora)",
+  "user": "agent",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "install": "bash -c 'for c in bash python3 curl make tar unzip xz dpkg-deb ar rpmbuild desktop-file-validate git; do command -v \"$c\" >/dev/null || { echo \"missing required tool: $c\" >&2; exit 1; }; done; echo \"grokbot-linux toolchain ready ($(rpmbuild --version))\"'"
+}
